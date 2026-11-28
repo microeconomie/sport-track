@@ -65,6 +65,14 @@ saisie), sans rien supprimer. Aucune activité intime de départ.
   pour l'app (développé couché, tractions, pompes, gainage).
 - **Séance intime** : ni étoiles ni sensation (note enregistrée à 0).
 
+## Fiche séance
+
+Une fois l'activité choisie, seule sa carte reste affichée, avec le lien « Changer le type d'activité ».
+Les exercices s'affichent en grille de cartes (3 par ligne, nom et icône) : bordure pointillée tant
+que rien n'est saisi, pleine et colorée une fois rempli. Toucher une carte ouvre ses mesures sous la
+grille (une seule à la fois), avec une croix pour retirer l'exercice de la séance. En cas d'erreur de
+saisie, la carte concernée s'ouvre. Les activités à profil (course, vélo…) gardent leurs champs fixes.
+
 ## Base de données
 
 Tables du schéma `public`, toutes préfixées `st_`, RLS activée (`auth.uid() = user_id`, rôle

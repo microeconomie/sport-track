@@ -332,12 +332,23 @@ function drawEntry(err){
   const taken=new Set(S.entries.filter(x=>x.date===draft.date&&x.id!==draft.id).map(x=>x.activityId));
   const achB=a=>`<button class="ach${a.id===draft.activityId?' on':''}" data-pick="${a.id}" ${taken.has(a.id)?'disabled':''}>${tileH(a)}<span class="at"><b>${esc(a.name)}</b><span>${taken.has(a.id)?'Déjà déclarée ce jour':esc(a.sub)||'&nbsp;'}</span></span></button>`;
   const intim=isInt(draft.activityId);
-  $sb.innerHTML=head(`${DL[wd]} ${d.getDate()} ${ML[d.getMonth()]}`)+
-  `<div class="fs"><div class="fl">Activité${intimateOn()?`<button class="lnk" data-showint>${draft.showInt?'Masquer':'Afficher'} les activités intimes</button>`:''}</div><div class="agrid">${normalActs().map(achB).join('')}</div>
-   ${intimateOn()&&draft.showInt?`<div class="sub">Activités intimes</div>${intimateActs().length?`<div class="agrid">${intimateActs().map(achB).join('')}</div>`:'<p class="hint">Crée tes activités intimes dans l\'onglet Activités.</p>'}`:''}</div>
-  <div class="fs"><label class="fl" for="fDesc">Description <span id="cDesc">${draft.desc.length}/250</span></label><textarea class="inp" id="fDesc" maxlength="250" placeholder="Comment s'est passée la séance ?">${esc(draft.desc)}</textarea></div>
+  // activité choisie : seule sa carte reste, avec un lien pour en changer
+  const picking=!draft.activityId||draft.picking;
+  const actBlock=picking
+    ?`<div class="fs"><div class="fl">Activité${intimateOn()?`<button class="lnk" data-showint>${draft.showInt?'Masquer':'Afficher'} les activités intimes</button>`:''}</div><div class="agrid">${normalActs().map(achB).join('')}</div>
+   ${intimateOn()&&draft.showInt?`<div class="sub">Activités intimes</div>${intimateActs().length?`<div class="agrid">${intimateActs().map(achB).join('')}</div>`:'<p class="hint">Crée tes activités intimes dans l\'onglet Activités.</p>'}`:''}</div>`
+    :(()=>{const a=act(draft.activityId);return `<div class="fs"><div class="fl">Activité<button class="lnk" data-changeact>Changer le type d'activité</button></div>
+   <div class="chosen">${tileH(a)}<span class="at"><b>${esc(a.name)}</b>${a.sub?`<span>${esc(a.sub)}</span>`:''}</span></div></div>`})();
+  // exercices : grille de cartes (nom + icône) ; la carte ouverte affiche ses mesures sous la grille
+  const exBlock=()=>{if(draft.openEx&&!draft.order.includes(draft.openEx))draft.openEx=null;
+    const card=k=>{const m=met(k);const v=fromRaw(m,draft.raw[k]);const filled=v!=null&&!(typeof v==='number'&&isNaN(v));
+      return `<button class="exc${filled?' filled':''}${draft.openEx===k?' open':''}" data-openex="${k}" aria-expanded="${draft.openEx===k}" style="--c:var(--${exColor(m)})">${icoH(exIcon(m))}<b>${esc(m.name)}</b></button>`};
+    return `${draft.order.length?`<div class="exgrid">${draft.order.map(card).join('')}</div>`:''}
+   ${draft.openEx?metInput(met(draft.openEx)):''}`};
+  $sb.innerHTML=head(`${DL[wd]} ${d.getDate()} ${ML[d.getMonth()]}`)+actBlock+
+  `<div class="fs"><label class="fl" for="fDesc">Description <span id="cDesc">${draft.desc.length}/250</span></label><textarea class="inp" id="fDesc" maxlength="250" placeholder="Comment s'est passée la séance ?">${esc(draft.desc)}</textarea></div>
   ${intim?'':`<div class="fs"><div class="fl">Sensation</div><div class="stars">${[1,2,3,4,5].map(i=>`<button class="${i<=draft.rating?'on':''}" data-rate="${i}" aria-label="${i} étoile${i>1?'s':''}"><span class="ms${i<=draft.rating?' fill':''}">star</span></button>`).join('')}</div></div>`}
-  ${!draft.activityId||intim?'':`<div class="fs"><div class="fl">${prof?PROFILES[prof].label:'Exercices'}</div>${draft.order.map(k=>metInput(met(k))).join('')}
+  ${!draft.activityId||intim?'':`<div class="fs"><div class="fl">${prof?PROFILES[prof].label:'Exercices'}</div>${prof?draft.order.map(k=>metInput(met(k))).join(''):exBlock()}
    ${prof?`<div class="calc" id="calc">${calcTxt()}</div>`:avail.length?`<select class="inp" id="fAddMet"><option value="">+ Ajouter un exercice…</option>${availL.length&&availO.length?`<optgroup label="Liés à cette activité">${opts(availL)}</optgroup><optgroup label="Autres exercices">${opts(availO)}</optgroup>`:opts(avail)}</select>`:draft.order.length?'':'<p class="hint">Crée tes exercices dans l\'onglet Activités.</p>'}</div>`}
   ${err?`<p class="err">${esc(err)}</p>`:''}
   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`;
@@ -352,7 +363,7 @@ function metInput(m){const r=draft.raw[m.id];const t=TYPES[m.type];
   else if(m.type==='duration')inp=`<div class="dur">${f('h','heures','numeric')}${f('m','minutes','numeric')}</div>`;
   else inp=`<input class="inp num" id="mi-${m.id}" data-mi="${m.id}" inputmode="decimal" value="${esc(r)}">`;
   let unit=m.type==='number'?m.unit:isExType(m.type)||m.type==='duration'?'':t.unit;if(unit&&unit.toLowerCase()===m.name.toLowerCase())unit='';
-  return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${isEx(m)?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)}"><span class="ms">remove_circle_outline</span></button>`:''}</header>${inp}</div>`}
+  return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${isEx(m)?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)} de la séance"><span class="ms">close</span></button>`:''}</header>${inp}</div>`}
 // allure = durée / distance (s/km, arrondi à la seconde) ; vitesse = distance / heures (1 décimale)
 function compute(values,p){if(!p||!PROFILES[p].auto.length)return null;const km=values[bid(p,'dist')],sec=values[bid(p,'dur')];
   if(!(km>0)||!(sec>0))return null;const out={};
@@ -367,7 +378,7 @@ function calcTxt(){const p=profileOf(draft.activityId);if(!p||!PROFILES[p].auto.
 function saveEntry(){
   if(!draft.activityId)return drawEntry('Choisis une activité.');
   if(draft.date>TODAY_ISO)return drawEntry('Impossible de déclarer une séance à une date future.');
-  const values={};for(const k of draft.order){const m=met(k);const v=fromRaw(m,draft.raw[k]);
+  const values={};for(const k of draft.order){const m=met(k);const v=fromRaw(m,draft.raw[k]);if(isEx(m))draft.openEx=k;
     if(m.type==='sets'){const r=draft.raw[k];const miss=[['s','séries'],['kg','kg'],['r','reps']].filter(([p])=>!String(r[p]).trim()).map(x=>x[1]);
       // trois cases vides = exercice ignoré
       if(miss.length&&miss.length<3)return drawEntry(`« ${m.name} » : remplis aussi ${miss.join(' et ')}.`);
@@ -488,14 +499,17 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
   if(b=t.closest('[data-del]')){if(b.classList.contains('armed'))return doDelete();b.classList.add('armed');b.textContent=sheetKind==='act'?'Supprimer aussi ses séances ?':sheetKind==='met'?'Supprimer aussi ses valeurs ?':'Confirmer';return}
   if(t.closest('[data-save]'))return sheetKind==='entry'?saveEntry():sheetKind==='act'?saveAct():saveMet();
   if(sheetKind==='entry'){
-    if(b=t.closest('[data-pick]')){const was=draft.activityId;draft.activityId=b.dataset.pick;
+    if(b=t.closest('[data-pick]')){const was=draft.activityId;draft.activityId=b.dataset.pick;draft.picking=false;draft.openEx=null;
       const empty=draft.order.every(k=>{const r=draft.raw[k];return typeof r==='object'?Object.values(r).every(x=>!String(x).trim()):!r});
       if(draft.isNew&&empty&&was!==draft.activityId){draft.order=[];draft.raw={}}
       syncOrder();
       return drawEntry()}
+    if(t.closest('[data-changeact]')){draft.picking=true;return drawEntry()}
+    if(b=t.closest('[data-openex]')){const k=b.dataset.openex;draft.openEx=draft.openEx===k?null:k;drawEntry();
+      const f=draft.openEx&&$sb.querySelector(`[data-mi="${k}"]`);if(f){f.scrollIntoView({block:'nearest'});f.focus({preventScroll:true})}return}
     if(t.closest('[data-showint]')){draft.showInt=!draft.showInt;if(!draft.showInt&&isInt(draft.activityId)){draft.activityId=null;draft.order=[];draft.raw={}}return drawEntry()}
     if(b=t.closest('[data-rate]')){const v=+b.dataset.rate;draft.rating=draft.rating===v?v-1:v;return drawEntry()}
-    if(b=t.closest('[data-rmmet]')){const k=b.dataset.rmmet;draft.order=draft.order.filter(x=>x!==k);delete draft.raw[k];return drawEntry()}
+    if(b=t.closest('[data-rmmet]')){const k=b.dataset.rmmet;draft.order=draft.order.filter(x=>x!==k);delete draft.raw[k];if(draft.openEx===k)draft.openEx=null;return drawEntry()}
   }
   if(sheetKind==='act'&&(b=t.closest('[data-color]'))){draft.color=b.dataset.color;$sb.querySelectorAll('.swb').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('icg').style.setProperty('--c',`var(--${draft.color})`);document.getElementById('cName').textContent=COLORS.find(c=>c[0]===draft.color)[1];return}
   if(sheetKind==='act'&&(b=t.closest('[data-icon]'))){draft.icon=b.dataset.icon;$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x===b))}
@@ -508,7 +522,8 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
 });
 $sb.addEventListener('input',e=>{const t=e.target;
   if(t.id==='fDesc'){draft.desc=t.value;document.getElementById('cDesc').textContent=`${t.value.length}/250`}
-  else if(t.dataset.mi){const k=t.dataset.mi;if(t.dataset.part)draft.raw[k][t.dataset.part]=t.value;else draft.raw[k]=t.value;const c=document.getElementById('calc');if(c)c.innerHTML=calcTxt()}
+  else if(t.dataset.mi){const k=t.dataset.mi;if(t.dataset.part)draft.raw[k][t.dataset.part]=t.value;else draft.raw[k]=t.value;const c=document.getElementById('calc');if(c)c.innerHTML=calcTxt();
+    const card=$sb.querySelector(`[data-openex="${k}"]`);if(card){const v=fromRaw(met(k),draft.raw[k]);card.classList.toggle('filled',v!=null&&!(typeof v==='number'&&isNaN(v)))}}
   else if(t.id==='aName')draft.name=t.value;
   else if(t.id==='aSub'){draft.sub=t.value;document.getElementById('cSub').textContent=`${t.value.length}/80`}
   else if(t.id==='mName'){draft.name=t.value;
@@ -516,7 +531,7 @@ $sb.addEventListener('input',e=>{const t=e.target;
     if(!draft.icon){const k=guessIcon(t.value);$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x.dataset.icon===k))}}
 });
 $sb.addEventListener('change',e=>{const t=e.target;
-  if(t.id==='fAddMet'&&t.value){draft.order.push(t.value);draft.raw[t.value]=toRaw(met(t.value),null);drawEntry();const f=$sb.querySelector(`[data-mi="${t.value}"]`);f&&f.focus()}
+  if(t.id==='fAddMet'&&t.value){draft.order.push(t.value);draft.raw[t.value]=toRaw(met(t.value),null);if(isEx(met(t.value)))draft.openEx=t.value;drawEntry();const f=$sb.querySelector(`[data-mi="${t.value}"]`);f&&f.focus()}
 });
 let rT;window.addEventListener('resize',()=>{clearTimeout(rT);rT=setTimeout(()=>{if(user&&tab==='week'&&!$tabbar.hidden)renderWeek()},150)});
 // app laissée ouverte (écran d'accueil iPhone) : au retour, nouveau jour = nouvelle semaine possible, et données d'un autre appareil
