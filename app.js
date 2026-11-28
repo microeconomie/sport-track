@@ -74,7 +74,7 @@ function fromRaw(m,r){
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- données (Supabase) ---------- */
-const EMPTY=()=>({activities:[],metrics:[],entries:[],settings:{intimate:true}});
+const EMPTY=()=>({activities:[],metrics:[],links:[],entries:[],settings:{intimate:true}});
 let S=EMPTY(),user=null;
 const act=id=>S.activities.find(a=>a.id===id)||{name:'Activité supprimée',sub:'',icon:'help',color:'c12'};
 const met=id=>S.metrics.find(m=>m.id===id);
@@ -104,7 +104,9 @@ const exIcon=m=>m.icon||guessIcon(m.name);
 const icoH=k=>EXI[k]?`<svg class="exi" viewBox="${EXI[k].vb}" aria-hidden="true">${EXI[k].body}</svg>`:`<span class="ms">${esc(k)}</span>`;
 const exTile=m=>`<span class="tile" style="--c:var(--${exColor(m)})">${icoH(exIcon(m))}</span>`;
 const sortedEx=()=>{const ord=m=>{const p=parents(m)[0];return p?S.activities.indexOf(p):1e9};return exercises().slice().sort((a,b)=>ord(a)-ord(b)||a.name.localeCompare(b.name,'fr'))};
-const linkedEx=aid=>sortedEx().filter(m=>(m.acts||[]).includes(aid));
+// exercices liés à une activité, dans l'ordre choisi dans sa fiche (st_exercise_activities.position)
+const linkedEx=aid=>S.links.filter(l=>l.activity_id===aid).sort((a,b)=>a.position-b.position).map(l=>met(l.metric_id)).filter(isEx);
+const isPlain=a=>!a.intimate&&!Object.values(PROFILES).some(P=>P.icons.includes(a.icon));
 
 // PostgREST plafonne à 1000 lignes par requête : on pagine
 async function fetchAll(build){const out=[];for(let from=0;;from+=1000){const{data,error}=await build().range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)return out}}
@@ -112,13 +114,13 @@ async function load(){
   const[acts,mets,links,sess,set]=await Promise.all([
     fetchAll(()=>sb.from('st_activities').select('id,name,subtitle,icon,color,position,intimate').order('position').order('created_at')),
     fetchAll(()=>sb.from('st_metrics').select('id,name,type,unit,profile,position,icon').order('position').order('created_at')),
-    fetchAll(()=>sb.from('st_exercise_activities').select('metric_id,activity_id').order('metric_id').order('activity_id')),
+    fetchAll(()=>sb.from('st_exercise_activities').select('metric_id,activity_id,position').order('activity_id').order('position').order('metric_id')),
     fetchAll(()=>sb.from('st_sessions').select('id,date,activity_id,description,rating,st_session_values(metric_id,value,sets,kg,reps)').order('date').order('id')),
     sb.from('st_settings').select('intimate_mode').maybeSingle()]);
   if(set.error)throw set.error;
   S.settings={intimate:set.data?set.data.intimate_mode!==false:true};
   S.activities=acts.map(a=>({id:a.id,name:a.name,sub:a.subtitle||'',icon:a.icon,color:a.color,position:a.position,intimate:!!a.intimate}));
-  const acc={};for(const l of links)(acc[l.metric_id]=acc[l.metric_id]||[]).push(l.activity_id);
+  S.links=links;const acc={};for(const l of links)(acc[l.metric_id]=acc[l.metric_id]||[]).push(l.activity_id);
   S.metrics=mets.map(m=>({id:m.id,name:m.name,type:m.type,unit:m.unit||'',profile:m.profile,position:m.position,acts:acc[m.id]||[],icon:m.icon||null}));
   S.entries=sess.map(e=>{const values={};for(const v of e.st_session_values)values[v.metric_id]=v.value!=null?Number(v.value):{s:v.sets,kg:v.kg==null?null:Number(v.kg),r:v.reps};
     return{id:e.id,date:e.date,activityId:e.activity_id,desc:e.description||'',rating:e.rating||0,values}});
@@ -409,7 +411,31 @@ function openAct(id,intimate){const a=id&&S.activities.find(x=>x.id===id);
   draft=a?{color:'c1',intimate:false,...a,isNew:false}
     :intimate?{id:null,name:'',sub:'',icon:INTIMATE_ICONS[0][0],color:'c10',intimate:true,isNew:true}
     :{id:null,name:'',sub:'',icon:ICONS[0],color:'c1',intimate:false,isNew:true};
+  draft.exIds=a?linkedEx(a.id).map(m=>m.id):[];
   openSheet('act');drawAct()}
+// exercices liés : cartes dans l'ordre des séances ; appui long pour déplacer, croix pour délier
+function linkBlock(){if(!isPlain(draft))return'';
+  const free=sortedEx().filter(m=>!draft.exIds.includes(m.id));
+  const card=m=>`<div class="exc" data-ord="${m.id}">${icoH(exIcon(m))}<b>${esc(m.name)}</b><button class="unl" data-unlink="${m.id}" aria-label="Délier ${esc(m.name)}"><span class="ms">close</span></button></div>`;
+  return `<div class="fs"><div class="fl">Exercices liés<span class="fv">${draft.exIds.length||'Aucun'}</span></div>
+   ${draft.exIds.length?`<div class="exgrid sortable" id="exSort">${draft.exIds.map(met).filter(Boolean).map(card).join('')}</div>
+   <p class="hint">Appui long sur une carte pour la déplacer. Cet ordre est repris à chaque nouvelle séance.</p>`:''}
+   ${free.length?`<select class="inp" id="aLink"><option value="">+ Lier un exercice…</option>${free.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>`:exercises().length?'':'<p class="hint">Crée d\'abord tes exercices dans la section Exercices.</p>'}</div>`}
+// réordonnancement : appui long (350 ms) puis glisser ; la carte change de place en direct dans la grille
+function setupReorder(grid){if(!grid)return;let timer=null,drag=null,start=null;
+  grid.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-ord]');if(!c||e.target.closest('.unl'))return;
+    start={x:e.clientX,y:e.clientY,id:e.pointerId};clearTimeout(timer);
+    timer=setTimeout(()=>{drag=c;c.classList.add('drag');grid.classList.add('sorting');try{c.setPointerCapture(start.id)}catch(_){}},350)});
+  grid.addEventListener('pointermove',e=>{
+    if(!drag){if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>8){clearTimeout(timer);start=null}return}
+    const el=document.elementFromPoint(e.clientX,e.clientY);const t=el&&el.closest('[data-ord]');if(!t||t===drag||t.parentNode!==grid)return;
+    const cs=[...grid.children];grid.insertBefore(drag,cs.indexOf(drag)<cs.indexOf(t)?t.nextSibling:t)});
+  const end=()=>{clearTimeout(timer);start=null;if(!drag)return;drag.classList.remove('drag');grid.classList.remove('sorting');drag=null;
+    draft.exIds=[...grid.children].map(c=>c.dataset.ord)};
+  grid.addEventListener('pointerup',end);grid.addEventListener('pointercancel',end);
+  // pendant le glissement, la feuille ne défile pas
+  grid.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
+  grid.addEventListener('contextmenu',e=>e.preventDefault())}
 function drawAct(err){
   // une activité dont l'icône a été retirée de la liste la garde jusqu'à ce qu'on en choisisse une autre
   let icons=draft.intimate?INTIMATE_ICONS:ICONS.map(i=>[i,i.replace(/_/g,' ')]);
@@ -419,12 +445,18 @@ function drawAct(err){
    <div class="fs"><label class="fl" for="aSub">Sous-titre <span id="cSub">${draft.sub.length}/80</span></label><input class="inp" id="aSub" maxlength="80" value="${esc(draft.sub)}" placeholder="${draft.intimate?'Facultatif':'Ex. Crawl, bassin 25 m'}"></div>
    <div class="fs"><div class="fl">Couleur <span id="cName">${COLORS.find(c=>c[0]===draft.color)[1]}</span></div><div class="sw">${COLORS.map(([k,n])=>`<button class="swb${k===draft.color?' on':''}" style="--c:var(--${k})" data-color="${k}" aria-label="${n}"></button>`).join('')}</div></div>
    <div class="fs"><div class="fl">Icône</div><div class="icgrid" id="icg" style="--c:var(--${draft.color})">${icons.map(([ic,lab])=>`<button class="ic${ic===draft.icon?' on':''}" data-icon="${ic}" aria-label="${esc(lab)}" title="${esc(lab)}"><span class="ms">${ic}</span></button>`).join('')}</div>${draft.intimate?'':'<p class="hint">Les icônes course, vélo, natation et randonnée activent leurs propres mesures (durée, distance…).</p>'}</div>
+   ${linkBlock()}
    ${err?`<p class="err">${esc(err)}</p>`:''}
-   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`}
+   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`;
+  setupReorder(document.getElementById('exSort'))}
 function saveAct(){if(!draft.name.trim())return drawAct('Donne un nom à l\'activité.');
   const rec={name:draft.name.trim().slice(0,40),subtitle:draft.sub.trim().slice(0,80)||null,icon:draft.icon,color:draft.color};
   const dr=draft;
-  persist(async()=>{const{error}=dr.isNew?await sb.from('st_activities').insert({...rec,intimate:!!dr.intimate,position:nextPos(S.activities)}):await sb.from('st_activities').update(rec).eq('id',dr.id);if(error)throw error},
+  persist(async()=>{let id=dr.id;
+    if(dr.isNew){const{data,error}=await sb.from('st_activities').insert({...rec,intimate:!!dr.intimate,position:nextPos(S.activities)}).select('id').single();if(error)throw error;id=data.id}
+    else{const{error}=await sb.from('st_activities').update(rec).eq('id',id);if(error)throw error}
+    // activité intime ou à profil : la base retire elle-même ses liens
+    if(isPlain(dr)&&(dr.exIds.length||!dr.isNew)){const{error}=await sb.rpc('st_set_activity_exercises',{p_activity_id:id,p_metric_ids:dr.exIds});if(error)throw error}},
     'Activité enregistrée',drawAct)}
 
 /* exercice : système de mesure, activités liées (plusieurs possibles), icône (null = automatique d'après le nom) */
@@ -527,7 +559,8 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
     if(b=t.closest('[data-rmmet]')){const k=b.dataset.rmmet;draft.order=draft.order.filter(x=>x!==k);delete draft.raw[k];if(draft.openEx===k)draft.openEx=null;return drawEntry()}
   }
   if(sheetKind==='act'&&(b=t.closest('[data-color]'))){draft.color=b.dataset.color;$sb.querySelectorAll('.swb').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('icg').style.setProperty('--c',`var(--${draft.color})`);document.getElementById('cName').textContent=COLORS.find(c=>c[0]===draft.color)[1];return}
-  if(sheetKind==='act'&&(b=t.closest('[data-icon]'))){draft.icon=b.dataset.icon;$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x===b))}
+  if(sheetKind==='act'&&(b=t.closest('[data-icon]'))){const was=isPlain(draft);draft.icon=b.dataset.icon;if(was!==isPlain(draft)){const y=$sheet.scrollTop;drawAct();$sheet.scrollTop=y}else $sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x===b))}
+  if(sheetKind==='act'&&(b=t.closest('[data-unlink]'))){const y=$sheet.scrollTop;draft.exIds=draft.exIds.filter(x=>x!==b.dataset.unlink);drawAct();$sheet.scrollTop=y;return}
   if(sheetKind==='met'){
     // choisir l'icône automatique revient à ne rien choisir (icon null)
     if(b=t.closest('[data-icon]')){draft.icon=b.dataset.icon===guessIcon(draft.name)?null:b.dataset.icon;return drawMet()}
@@ -546,6 +579,7 @@ $sb.addEventListener('input',e=>{const t=e.target;
     if(!draft.icon){const k=guessIcon(t.value);$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x.dataset.icon===k))}}
 });
 $sb.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='aLink'&&t.value){const y=$sheet.scrollTop;draft.exIds=[...draft.exIds,t.value];drawAct();$sheet.scrollTop=y;return}
   if(t.id==='fAddMet'&&t.value){draft.order.push(t.value);draft.raw[t.value]=toRaw(met(t.value),null);if(isEx(met(t.value)))draft.openEx=t.value;drawEntry();const f=$sb.querySelector(`[data-mi="${t.value}"]`);if(f){f.focus({preventScroll:true});reveal(f.closest('.mrow'))}}
 });
 let rT;window.addEventListener('resize',()=>{clearTimeout(rT);rT=setTimeout(()=>{if(user&&tab==='week'&&!$tabbar.hidden)renderWeek()},150)});

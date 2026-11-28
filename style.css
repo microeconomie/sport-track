@@ -230,3 +230,11 @@ body{margin:0;min-height:100dvh}
 .exc.filled b{color:var(--done-ink)}
 .exc.open{border-style:solid;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .exgrid+.mrow{margin-top:2px}
+
+/* v4.2 : exercices liés dans la fiche activité (appui long pour réordonner) */
+.sortable .exc{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;cursor:grab}
+.unl{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--muted);background:var(--bg)}
+.unl .ms{font-size:16px}
+.sortable.sorting .exc:not(.drag){opacity:.7}
+.exc.drag{border-color:var(--accent);box-shadow:0 6px 18px rgba(0,0,0,.18);transform:scale(1.05);z-index:2;cursor:grabbing}
+@media (prefers-reduced-motion:no-preference){.sortable .exc{transition:transform .12s,box-shadow .12s}}

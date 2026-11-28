@@ -65,6 +65,14 @@ saisie), sans rien supprimer. Aucune activité intime de départ.
   pour l'app (développé couché, tractions, pompes, gainage).
 - **Séance intime** : ni étoiles ni sensation (note enregistrée à 0).
 
+## Fiche activité : exercices liés
+
+Pour une activité ni intime ni à profil, une section « Exercices liés » montre les exercices en cartes,
+dans l'ordre des séances. Croix sur une carte : délier ; liste « + Lier un exercice » : lier (en dernier) ;
+appui long (350 ms) puis glisser : déplacer (le défilement de la feuille est bloqué pendant le glissement).
+Enregistré par `st_set_activity_exercises(activité, exercices dans l'ordre)` dans
+`st_exercise_activities.position` ; chaque nouvelle séance de l'activité reprend cet ordre.
+
 ## Fiche séance
 
 Une fois l'activité choisie, seule sa carte reste affichée, avec le lien « Changer le type d'activité ».
@@ -80,7 +88,8 @@ garder le bloc de saisie au-dessus du clavier (hauteur du clavier lue via `visua
 Tables du schéma `public`, toutes préfixées `st_`, RLS activée (`auth.uid() = user_id`, rôle
 `authenticated` seulement, aucun droit pour `anon`). SQL : `sql/001_sport_track.sql` (création) puis
 `sql/002_profiles.sql` (profils), puis `sql/003_v3.sql` (plusieurs séances par jour, mode intime,
-exercices liés), puis `sql/004_v4.sql` (systèmes de mesure, exercices liés à plusieurs activités).
+exercices liés), puis `sql/004_v4.sql` (systèmes de mesure, exercices liés à plusieurs activités), puis
+`sql/005_link_order.sql` (ordre des exercices d'une activité).
 
 | Table | Colonnes | Notes |
 |---|---|---|
@@ -89,7 +98,7 @@ exercices liés), puis `sql/004_v4.sql` (systèmes de mesure, exercices liés à
 | `st_sessions` | id, user_id, activity_id, date, description (250), rating (0–5), created_at, updated_at | unique (user_id, activity_id, date) ; pas de date future et 10 par jour au plus (trigger `st_sessions_guard`, Europe/Paris) ; supprimée avec son activité |
 | `st_settings` | user_id (clé), intimate_mode (défaut true), updated_at | créée par `st_ensure_defaults` |
 | `st_session_values` | session_id, metric_id, value, sets, kg, reps | clé (session_id, metric_id) ; RLS via la séance parente ; forme imposée par le type de la mesure (trigger `st_session_values_guard`) ; supprimée avec sa séance ou son exercice |
-| `st_exercise_activities` | user_id, metric_id, activity_id | clé (metric_id, activity_id) ; exercice et activité du même propriétaire ; activité ni intime ni à profil (trigger) ; supprimée avec l'un ou l'autre |
+| `st_exercise_activities` | user_id, metric_id, activity_id, position | clé (metric_id, activity_id) ; exercice et activité du même propriétaire ; activité ni intime ni à profil (trigger) ; supprimée avec l'un ou l'autre |
 
 `st_metrics` contient deux sortes de lignes :
 - **Mesures intégrées** (`profile` = run, bike, swim ou hike) : une par couple profil / type, par exemple
