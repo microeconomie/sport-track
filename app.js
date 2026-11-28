@@ -93,7 +93,8 @@ const intimateActs=()=>S.activities.filter(a=>a.intimate);
 /* exercices liés : à une ou plusieurs activités non intimes et sans profil (règle aussi imposée par st_exercise_activities_guard) */
 const linkable=()=>normalActs().filter(a=>!Object.values(PROFILES).some(P=>P.icons.includes(a.icon)));
 const parents=m=>(m.acts||[]).map(id=>S.activities.find(a=>a.id===id)).filter(Boolean).sort((a,b)=>S.activities.indexOf(a)-S.activities.indexOf(b));
-const exColor=m=>{const p=parents(m)[0];return p?p.color:'c12'};
+// couleur neutre : un exercice n'hérite plus de la couleur de ses activités
+const exColor=()=>'c12';
 // icône automatique d'après le nom tant qu'aucune n'est choisie
 const ICON_RULES=[[/gainage|planche|plank|chaise/,'ex_plank'],[/traction|pull.?up|chin/,'ex_pullup'],[/pompe|push.?up/,'ex_pushup'],[/rameur|row|tirage horizontal/,'ex_rowing'],[/poulie|cable|vis-?a-?vis/,'ex_pulley'],[/biceps|curl/,'ex_biceps'],[/triceps|dips/,'ex_pulley'],[/couche|bench/,'ex_bench'],[/butterfly|pec|ecarte/,'ex_chest'],[/militaire|overhead/,'ex_overhead'],[/elevation|epaule|lateral/,'ex_shoulders'],[/squat|souleve|deadlift|soulev/,'ex_deadlift'],[/presse|machine|leg ?press/,'ex_seat'],[/abdo|crunch|relev/,'ex_abs'],[/lombaire|dos|extension|back/,'ex_back'],[/jambe|cuisse|mollet|fente|leg/,'ex_legs'],[/avant-?bras|poignet/,'ex_forearm'],[/kettle/,'ex_kettlebell'],[/corde|rope/,'ex_jumprope'],[/haltere|dumbbell/,'ex_dumbbell']];
 const norm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -342,14 +343,14 @@ function drawEntry(err){
   // exercices : grille de cartes (nom + icône) ; la carte ouverte affiche ses mesures sous la grille
   const exBlock=()=>{if(draft.openEx&&!draft.order.includes(draft.openEx))draft.openEx=null;
     const card=k=>{const m=met(k);const v=fromRaw(m,draft.raw[k]);const filled=v!=null&&!(typeof v==='number'&&isNaN(v));
-      return `<button class="exc${filled?' filled':''}${draft.openEx===k?' open':''}" data-openex="${k}" aria-expanded="${draft.openEx===k}" style="--c:var(--${exColor(m)})">${icoH(exIcon(m))}<b>${esc(m.name)}</b></button>`};
+      return `<button class="exc${filled?' filled':''}${draft.openEx===k?' open':''}" data-openex="${k}" aria-expanded="${draft.openEx===k}" aria-label="${esc(m.name)}${filled?', fait':', à faire'}">${icoH(exIcon(m))}<b>${esc(m.name)}</b></button>`};
     return `${draft.order.length?`<div class="exgrid">${draft.order.map(card).join('')}</div>`:''}
    ${draft.openEx?metInput(met(draft.openEx)):''}`};
   $sb.innerHTML=head(`${DL[wd]} ${d.getDate()} ${ML[d.getMonth()]}`)+actBlock+
   `<div class="fs"><label class="fl" for="fDesc">Description <span id="cDesc">${draft.desc.length}/250</span></label><textarea class="inp" id="fDesc" maxlength="250" placeholder="Comment s'est passée la séance ?">${esc(draft.desc)}</textarea></div>
   ${intim?'':`<div class="fs"><div class="fl">Sensation</div><div class="stars">${[1,2,3,4,5].map(i=>`<button class="${i<=draft.rating?'on':''}" data-rate="${i}" aria-label="${i} étoile${i>1?'s':''}"><span class="ms${i<=draft.rating?' fill':''}">star</span></button>`).join('')}</div></div>`}
   ${!draft.activityId||intim?'':`<div class="fs"><div class="fl">${prof?PROFILES[prof].label:'Exercices'}</div>${prof?draft.order.map(k=>metInput(met(k))).join(''):exBlock()}
-   ${prof?`<div class="calc" id="calc">${calcTxt()}</div>`:avail.length?`<select class="inp" id="fAddMet"><option value="">+ Ajouter un exercice…</option>${availL.length&&availO.length?`<optgroup label="Liés à cette activité">${opts(availL)}</optgroup><optgroup label="Autres exercices">${opts(availO)}</optgroup>`:opts(avail)}</select>`:draft.order.length?'':'<p class="hint">Crée tes exercices dans l\'onglet Activités.</p>'}</div>`}
+   ${prof?`<div class="calc" id="calc">${calcTxt()}</div>`:avail.length?`<select class="inp" id="fAddMet"><option value="">${availO.length?'+ Exercices non liés à cette activité…':'+ Remettre un exercice…'}</option>${availO.length&&availL.length?`<optgroup label="Non liés à cette activité">${opts(availO)}</optgroup><optgroup label="Liés, retirés de cette séance">${opts(availL)}</optgroup>`:opts(avail)}</select>`:draft.order.length?'':'<p class="hint">Crée tes exercices dans l\'onglet Activités.</p>'}</div>`}
   ${err?`<p class="err">${esc(err)}</p>`:''}
   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`;
 }
@@ -473,6 +474,19 @@ async function toggleIntimate(){if(intBusy)return;intBusy=true;
   if(error){S.settings.intimate=!v;render();return toast(errMsg(error))}
   toast(v?'Mode intime activé':'Mode intime désactivé')}
 
+/* ---------- clavier iPhone ----------
+   Le clavier recouvre le bas de l'écran sans réduire la feuille : on ajoute sa hauteur en marge basse de la
+   feuille (--kb), puis on fait défiler la feuille pour que le bloc saisi tienne au-dessus du clavier. */
+const VV=window.visualViewport;let revealEl=null,revealT;
+const kbInset=()=>VV?Math.max(0,Math.round(window.innerHeight-VV.height-VV.offsetTop)):0;
+function placeAboveKb(el){if(!el||!el.isConnected)return;const r=el.getBoundingClientRect();
+  const bottom=(VV?VV.offsetTop+VV.height:window.innerHeight)-16,top=(VV?VV.offsetTop:0)+16;
+  if(r.bottom>bottom)$sheet.scrollTop+=Math.min(r.bottom-bottom,r.top-top);else if(r.top<top)$sheet.scrollTop-=top-r.top}
+function reveal(el){revealEl=el;placeAboveKb(el);clearTimeout(revealT);
+  // le clavier s'ouvre en ~300 ms : on recale à son arrivée, puis on arrête de suivre
+  setTimeout(()=>placeAboveKb(revealEl),350);revealT=setTimeout(()=>{revealEl=null},1200)}
+if(VV)VV.addEventListener('resize',()=>{$sheet.style.setProperty('--kb',kbInset()+'px');if(revealEl)placeAboveKb(revealEl)});
+
 /* ---------- événements ---------- */
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;window.scrollTo(0,0);render()});
 $app.addEventListener('click',e=>{const t=e.target;let b;
@@ -506,7 +520,8 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
       return drawEntry()}
     if(t.closest('[data-changeact]')){draft.picking=true;return drawEntry()}
     if(b=t.closest('[data-openex]')){const k=b.dataset.openex;draft.openEx=draft.openEx===k?null:k;drawEntry();
-      const f=draft.openEx&&$sb.querySelector(`[data-mi="${k}"]`);if(f){f.scrollIntoView({block:'nearest'});f.focus({preventScroll:true})}return}
+      // le focus doit rester dans le geste pour que l'iPhone ouvre le clavier
+      const f=draft.openEx&&$sb.querySelector(`[data-mi="${k}"]`);if(f){f.focus({preventScroll:true});reveal(f.closest('.mrow'))}return}
     if(t.closest('[data-showint]')){draft.showInt=!draft.showInt;if(!draft.showInt&&isInt(draft.activityId)){draft.activityId=null;draft.order=[];draft.raw={}}return drawEntry()}
     if(b=t.closest('[data-rate]')){const v=+b.dataset.rate;draft.rating=draft.rating===v?v-1:v;return drawEntry()}
     if(b=t.closest('[data-rmmet]')){const k=b.dataset.rmmet;draft.order=draft.order.filter(x=>x!==k);delete draft.raw[k];if(draft.openEx===k)draft.openEx=null;return drawEntry()}
@@ -531,7 +546,7 @@ $sb.addEventListener('input',e=>{const t=e.target;
     if(!draft.icon){const k=guessIcon(t.value);$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x.dataset.icon===k))}}
 });
 $sb.addEventListener('change',e=>{const t=e.target;
-  if(t.id==='fAddMet'&&t.value){draft.order.push(t.value);draft.raw[t.value]=toRaw(met(t.value),null);if(isEx(met(t.value)))draft.openEx=t.value;drawEntry();const f=$sb.querySelector(`[data-mi="${t.value}"]`);f&&f.focus()}
+  if(t.id==='fAddMet'&&t.value){draft.order.push(t.value);draft.raw[t.value]=toRaw(met(t.value),null);if(isEx(met(t.value)))draft.openEx=t.value;drawEntry();const f=$sb.querySelector(`[data-mi="${t.value}"]`);if(f){f.focus({preventScroll:true});reveal(f.closest('.mrow'))}}
 });
 let rT;window.addEventListener('resize',()=>{clearTimeout(rT);rT=setTimeout(()=>{if(user&&tab==='week'&&!$tabbar.hidden)renderWeek()},150)});
 // app laissée ouverte (écran d'accueil iPhone) : au retour, nouveau jour = nouvelle semaine possible, et données d'un autre appareil

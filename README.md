@@ -58,7 +58,7 @@ saisie), sans rien supprimer. Aucune activité intime de départ.
 - **Stats** : charge (kg) pour `sets`, répétitions totales (séries × reps) pour `reps`, durée pour `hold`.
 - **Activités liées** : plusieurs par exercice (`st_exercise_activities`), seulement des activités non
   intimes et sans profil. Une nouvelle séance d'une activité est préremplie (cases vides) avec ses
-  exercices liés. La tuile prend la couleur de la première activité liée.
+  exercices liés. Les tuiles d'exercices sont de couleur neutre (plus d'héritage de la couleur de l'activité).
 - **Icônes** : jeu dédié de 20 icônes (`exercise-icons.js`, clés `ex_*`, muscles et matériel).
   `st_metrics.icon` null = icône choisie automatiquement d'après le nom (pompes, tractions, gainage…).
   Crédits : game-icons.net (CC BY 3.0), Material Design Icons (Apache 2.0), quatre icônes dessinées
@@ -68,10 +68,12 @@ saisie), sans rien supprimer. Aucune activité intime de départ.
 ## Fiche séance
 
 Une fois l'activité choisie, seule sa carte reste affichée, avec le lien « Changer le type d'activité ».
-Les exercices s'affichent en grille de cartes (3 par ligne, nom et icône) : bordure pointillée tant
-que rien n'est saisi, pleine et colorée une fois rempli. Toucher une carte ouvre ses mesures sous la
+Les exercices liés à l'activité s'affichent en grille de cartes (3 par ligne, nom et icône) : blanche
+tant que rien n'est saisi, verte une fois l'exercice fait. La liste en dessous propose les exercices non
+liés à l'activité (et les exercices liés retirés de la séance). Toucher une carte ouvre ses mesures sous la
 grille (une seule à la fois), avec une croix pour retirer l'exercice de la séance. En cas d'erreur de
-saisie, la carte concernée s'ouvre. Les activités à profil (course, vélo…) gardent leurs champs fixes.
+saisie, la carte concernée s'ouvre. À l'ouverture d'une carte, le clavier s'ouvre et la feuille défile pour
+garder le bloc de saisie au-dessus du clavier (hauteur du clavier lue via `visualViewport`). Les activités à profil (course, vélo…) gardent leurs champs fixes.
 
 ## Base de données
 
