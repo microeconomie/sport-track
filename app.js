@@ -6,7 +6,12 @@ const SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYm
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
 
 const ICONS=['fitness_center','exercise','directions_run','sprint','directions_bike','pool','self_improvement','sports_tennis','sports_volleyball','sports_soccer','sports_basketball','sports_handball','sports_rugby','sports_martial_arts','hiking'];
-const TYPES={distance:{unit:'km'},duration:{unit:''},pace:{unit:'min/km'},speed:{unit:'km/h'},sets:{unit:''},number:{unit:''}};
+const TYPES={distance:{unit:'km'},duration:{unit:''},pace:{unit:'min/km'},speed:{unit:'km/h'},sets:{unit:''},reps:{unit:''},hold:{unit:''},number:{unit:''}};
+/* systèmes de mesure d'un exercice (règle aussi imposée par st_session_values_guard) */
+const EX_TYPES={sets:{label:'Séries × kg × reps',hint:'Musculation avec charge.'},reps:{label:'Séries × reps',hint:'Poids de corps : pompes, tractions, abdos…'},hold:{label:'Durée',hint:'En minutes et secondes : gainage, chaise…'}};
+const isExType=t=>t in EX_TYPES;
+/* icônes d'exercices (exercise-icons.js) : [clé, libellé, viewBox, contenu SVG] */
+const EXI=Object.fromEntries((window.ST_EX_ICONS||[]).map(([k,l,vb,b])=>[k,{label:l,vb,body:b}]));
 const DN=['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'];
 const DL=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const MS=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
@@ -43,18 +48,26 @@ const shortDate=s=>{const d=pISO(s);return `${d.getDate()} ${MS[d.getMonth()]}`}
 const num=v=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:2});
 const fDur=sec=>{const t=Math.round(sec/60);return `${Math.floor(t/60)} h ${pad(t%60)}`};
 const fPace=sec=>{sec=Math.round(sec);return `${Math.floor(sec/60)}:${pad(sec%60)}`};
+// durée d'exercice : 0:45, 2:30, 1:02:00
+const fHold=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return h?`${h}:${pad(m)}:${pad(x)}`:`${m}:${pad(x)}`};
 function fmt(m,v){switch(m.type){
   case'distance':return num(v)+' km';case'duration':return fDur(v);case'pace':return fPace(v)+' /km';
   case'speed':return num(v)+' km/h';case'sets':return `${v.s} × ${num(v.kg)} kg × ${v.r} reps`;
+  case'reps':return `${v.s} × ${v.r} reps`;case'hold':return fHold(v);
   default:return num(v)+(m.unit?' '+m.unit:'')}}
-const yOf=(m,v)=>m.type==='sets'?v.kg:v;
-function fmtY(m,y){switch(m.type){case'duration':return fDur(y);case'pace':return fPace(y);case'sets':return num(y)+' kg';default:return num(y)}}
-function toRaw(m,v){if(v==null)return m.type==='sets'?{s:'',kg:'',r:''}:m.type==='duration'?{h:'',m:''}:'';
+// valeur tracée : charge pour séries × kg × reps, répétitions totales pour séries × reps, durée sinon
+const yOf=(m,v)=>m.type==='sets'?v.kg:m.type==='reps'?v.s*v.r:v;
+function fmtY(m,y){switch(m.type){case'duration':return fDur(y);case'pace':return fPace(y);case'sets':return num(y)+' kg';case'reps':return num(y)+' reps';case'hold':return fHold(y);default:return num(y)}}
+function toRaw(m,v){if(v==null)return m.type==='sets'?{s:'',kg:'',r:''}:m.type==='reps'?{s:'',r:''}:m.type==='hold'?{m:'',x:''}:m.type==='duration'?{h:'',m:''}:'';
   switch(m.type){case'duration':{const t=Math.round(v/60);return{h:String(Math.floor(t/60)),m:String(t%60)}}
-    case'pace':return fPace(v);case'sets':return{s:String(v.s),kg:num(v.kg),r:String(v.r)};default:return num(v).replace(/\s/g,'')}}
+    case'pace':return fPace(v);case'sets':return{s:String(v.s),kg:num(v.kg),r:String(v.r)};
+    case'reps':return{s:String(v.s),r:String(v.r)};case'hold':{const t=Math.round(v);return{m:String(Math.floor(t/60)),x:String(t%60)}}default:return num(v).replace(/\s/g,'')}}
 const pNum=s=>{s=String(s||'').trim().replace(/\s/g,'').replace(',','.');if(!s)return null;const n=Number(s);return isFinite(n)&&n>=0?n:NaN};
 function fromRaw(m,r){
   if(m.type==='sets'){const s=pNum(r.s),kg=pNum(r.kg),rp=pNum(r.r);if(s==null&&kg==null&&rp==null)return null;if([s,kg,rp].some(x=>x==null||isNaN(x)))return NaN;return{s,kg,r:rp}}
+  if(m.type==='reps'){const s=pNum(r.s),rp=pNum(r.r);if(s==null&&rp==null)return null;if([s,rp].some(x=>x==null||isNaN(x)))return NaN;return{s,r:rp}}
+  // minutes vide = 0 ; secondes de 0 à 59 ; tout vide (ou 0:00) = exercice ignoré
+  if(m.type==='hold'){const mi=pNum(r.m),x=pNum(r.x);if(mi==null&&x==null)return null;if([mi,x].some(v=>v!=null&&(isNaN(v)||!Number.isInteger(v)))||(x!=null&&x>59))return NaN;const t=(mi||0)*60+(x||0);return t>0?t:null}
   // heures vide = 0 ; tout vide (ou 0 h 00) = mesure ignorée
   if(m.type==='duration'){const h=pNum(r.h),mi=pNum(r.m);if(h==null&&mi==null)return null;if([h,mi].some(x=>x!=null&&(isNaN(x)||!Number.isInteger(x))))return NaN;const t=(h||0)*3600+(mi||0)*60;return t>0?t:null}
   return pNum(r)}
@@ -69,35 +82,44 @@ const profileOf=aid=>{if(!aid)return null;const ic=act(aid).icon;return Object.k
 const bid=(p,k)=>{const m=S.metrics.find(x=>x.profile===p&&x.type===BTYPE[k]);return m&&m.id};
 const fieldIds=p=>PROFILES[p].fields.map(k=>bid(p,k)).filter(Boolean);
 const usedProfiles=()=>Object.keys(PROFILES).filter(p=>S.activities.some(a=>PROFILES[p].icons.includes(a.icon)));
-const exercises=()=>S.metrics.filter(m=>m.type==='sets'&&!m.profile);
+const isEx=m=>!!m&&!m.profile&&isExType(m.type);
+const exercises=()=>S.metrics.filter(isEx);
 /* mode intime : désactivé, les activités intimes et leurs séances sont masquées partout (rien n'est supprimé) */
 const intimateOn=()=>S.settings.intimate!==false;
 const isInt=aid=>!!(aid&&act(aid).intimate);
 const visible=a=>!a.intimate||intimateOn();
 const normalActs=()=>S.activities.filter(a=>!a.intimate);
 const intimateActs=()=>S.activities.filter(a=>a.intimate);
-/* exercices liés : seulement à une activité non intime et sans profil (règle aussi imposée par st_metrics_guard) */
+/* exercices liés : à une ou plusieurs activités non intimes et sans profil (règle aussi imposée par st_exercise_activities_guard) */
 const linkable=()=>normalActs().filter(a=>!Object.values(PROFILES).some(P=>P.icons.includes(a.icon)));
-const parentOf=m=>m.activityId&&S.activities.find(a=>a.id===m.activityId);
-const exIcon=m=>m.icon||(parentOf(m)?parentOf(m).icon:'fitness_center');
-const exColor=m=>parentOf(m)?parentOf(m).color:'c12';
-const exTile=m=>`<span class="tile" style="--c:var(--${exColor(m)})"><span class="ms">${exIcon(m)}</span></span>`;
-const sortedEx=()=>{const ord=id=>{const i=S.activities.findIndex(a=>a.id===id);return i<0?1e9:i};return exercises().slice().sort((a,b)=>ord(a.activityId)-ord(b.activityId)||a.name.localeCompare(b.name,'fr'))};
-const linkedEx=aid=>sortedEx().filter(m=>m.activityId===aid);
+const parents=m=>(m.acts||[]).map(id=>S.activities.find(a=>a.id===id)).filter(Boolean).sort((a,b)=>S.activities.indexOf(a)-S.activities.indexOf(b));
+const exColor=m=>{const p=parents(m)[0];return p?p.color:'c12'};
+// icône automatique d'après le nom tant qu'aucune n'est choisie
+const ICON_RULES=[[/gainage|planche|plank|chaise/,'ex_plank'],[/traction|pull.?up|chin/,'ex_pullup'],[/pompe|push.?up/,'ex_pushup'],[/rameur|row|tirage horizontal/,'ex_rowing'],[/poulie|cable|vis-?a-?vis/,'ex_pulley'],[/biceps|curl/,'ex_biceps'],[/triceps|dips/,'ex_pulley'],[/couche|bench/,'ex_bench'],[/butterfly|pec|ecarte/,'ex_chest'],[/militaire|overhead/,'ex_overhead'],[/elevation|epaule|lateral/,'ex_shoulders'],[/squat|souleve|deadlift|soulev/,'ex_deadlift'],[/presse|machine|leg ?press/,'ex_seat'],[/abdo|crunch|relev/,'ex_abs'],[/lombaire|dos|extension|back/,'ex_back'],[/jambe|cuisse|mollet|fente|leg/,'ex_legs'],[/avant-?bras|poignet/,'ex_forearm'],[/kettle/,'ex_kettlebell'],[/corde|rope/,'ex_jumprope'],[/haltere|dumbbell/,'ex_dumbbell']];
+const norm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const guessIcon=name=>{const n=norm(name);const r=ICON_RULES.find(([re])=>re.test(n));return r?r[1]:'ex_dumbbell'};
+const exIcon=m=>m.icon||guessIcon(m.name);
+// clé ex_* : SVG du jeu d'icônes ; autre valeur (ancienne icône Material) : police d'icônes
+const icoH=k=>EXI[k]?`<svg class="exi" viewBox="${EXI[k].vb}" aria-hidden="true">${EXI[k].body}</svg>`:`<span class="ms">${esc(k)}</span>`;
+const exTile=m=>`<span class="tile" style="--c:var(--${exColor(m)})">${icoH(exIcon(m))}</span>`;
+const sortedEx=()=>{const ord=m=>{const p=parents(m)[0];return p?S.activities.indexOf(p):1e9};return exercises().slice().sort((a,b)=>ord(a)-ord(b)||a.name.localeCompare(b.name,'fr'))};
+const linkedEx=aid=>sortedEx().filter(m=>(m.acts||[]).includes(aid));
 
 // PostgREST plafonne à 1000 lignes par requête : on pagine
 async function fetchAll(build){const out=[];for(let from=0;;from+=1000){const{data,error}=await build().range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)return out}}
 async function load(){
-  const[acts,mets,sess,set]=await Promise.all([
+  const[acts,mets,links,sess,set]=await Promise.all([
     fetchAll(()=>sb.from('st_activities').select('id,name,subtitle,icon,color,position,intimate').order('position').order('created_at')),
-    fetchAll(()=>sb.from('st_metrics').select('id,name,type,unit,profile,position,activity_id,icon').order('position').order('created_at')),
+    fetchAll(()=>sb.from('st_metrics').select('id,name,type,unit,profile,position,icon').order('position').order('created_at')),
+    fetchAll(()=>sb.from('st_exercise_activities').select('metric_id,activity_id').order('metric_id').order('activity_id')),
     fetchAll(()=>sb.from('st_sessions').select('id,date,activity_id,description,rating,st_session_values(metric_id,value,sets,kg,reps)').order('date').order('id')),
     sb.from('st_settings').select('intimate_mode').maybeSingle()]);
   if(set.error)throw set.error;
   S.settings={intimate:set.data?set.data.intimate_mode!==false:true};
   S.activities=acts.map(a=>({id:a.id,name:a.name,sub:a.subtitle||'',icon:a.icon,color:a.color,position:a.position,intimate:!!a.intimate}));
-  S.metrics=mets.map(m=>({id:m.id,name:m.name,type:m.type,unit:m.unit||'',profile:m.profile,position:m.position,activityId:m.activity_id||null,icon:m.icon||null}));
-  S.entries=sess.map(e=>{const values={};for(const v of e.st_session_values)values[v.metric_id]=v.value!=null?Number(v.value):{s:v.sets,kg:Number(v.kg),r:v.reps};
+  const acc={};for(const l of links)(acc[l.metric_id]=acc[l.metric_id]||[]).push(l.activity_id);
+  S.metrics=mets.map(m=>({id:m.id,name:m.name,type:m.type,unit:m.unit||'',profile:m.profile,position:m.position,acts:acc[m.id]||[],icon:m.icon||null}));
+  S.entries=sess.map(e=>{const values={};for(const v of e.st_session_values)values[v.metric_id]=v.value!=null?Number(v.value):{s:v.sets,kg:v.kg==null?null:Number(v.kg),r:v.reps};
     return{id:e.id,date:e.date,activityId:e.activity_id,desc:e.description||'',rating:e.rating||0,values}});
 }
 function errMsg(e){const c=e&&e.code;
@@ -105,6 +127,7 @@ function errMsg(e){const c=e&&e.code;
   if(c==='23514'&&/future/.test(e.message||''))return'Impossible de déclarer une séance à une date future.';
   if(c==='23514'&&/max_per_day/.test(e.message||''))return`${MAX_PER_DAY} activités maximum par jour.`;
   if(c==='23514'&&/plain activity/.test(e.message||''))return'Un exercice ne peut être lié qu\'à une activité non intime, hors course, vélo, natation et randonnée.';
+  if(c==='23514'&&/value_shape/.test(e.message||''))return'Une valeur ne correspond pas au système de mesure de l\'exercice. Recharge l\'app et réessaie.';
   if(c==='23514')return'Une valeur saisie est hors limites.';
   if(/fetch|network/i.test((e&&e.message)||''))return'Pas de connexion au serveur. Réessaie.';
   return'Erreur : '+((e&&e.message)||'inconnue')}
@@ -160,13 +183,13 @@ sb.auth.onAuthStateChange((event,session)=>{
 function stars(n){let h='';for(let i=1;i<=5;i++)h+=`<span class="ms${i<=n?' fill':''}">star</span>`;return h}
 function entryChip(e){const a=act(e.activityId);
   // séance d'exercices : rien sous le titre ; sinon les 2 premières mesures, à défaut la description
-  const hasEx=S.metrics.some(m=>m.type==='sets'&&e.values[m.id]!=null);
-  const sum=hasEx?'':S.metrics.filter(m=>m.type!=='sets'&&e.values[m.id]!=null).slice(0,2).map(m=>fmt(m,e.values[m.id])).join(' · ');
+  const hasEx=S.metrics.some(m=>isEx(m)&&e.values[m.id]!=null);
+  const sum=hasEx?'':S.metrics.filter(m=>!isEx(m)&&e.values[m.id]!=null).slice(0,2).map(m=>fmt(m,e.values[m.id])).join(' · ');
   const line=hasEx?'':(sum||e.desc||'');
   // .ein : grille interne, rétrécie par container queries selon la largeur de la carte
   return `<button class="entry" data-entry="${e.id}" aria-label="${esc(a.name)}${a.sub?', '+esc(a.sub):''}"><span class="ein">${tileH(a)}
   <span class="et"><b>${esc(a.name)}${a.sub?` <em>· ${esc(a.sub)}</em>`:''}</b>${line?`<span>${esc(line)}</span>`:''}</span>
-  <span class="minis" aria-label="${e.rating} sur 5">${stars(e.rating)}</span></span></button>`}
+  ${a.intimate?'':`<span class="minis" aria-label="${e.rating} sur 5">${stars(e.rating)}</span>`}</span></button>`}
 function renderWeek(){
   const weeks=weekList(),bd=byDate();if(wkIdx==null||wkIdx>=weeks.length)wkIdx=weeks.length-1;
   const counts=weeks.map(m=>{let n=0;for(let i=0;i<7;i++)n+=(bd[iso(addD(m,i))]||[]).length;return n});
@@ -205,8 +228,9 @@ function renderActs(){
    ${intimateOn()?`<div class="ph"><h2>Activités intimes</h2><button class="lbtn" data-newact="intimate"><span class="ms">add</span>Nouvelle</button></div>
    ${ia.length?actRows(ia):'<div class="empty">Aucune activité intime pour l\'instant.</div>'}`:''}
    <div class="ph"><h2>Exercices</h2><button class="lbtn" data-newmet><span class="ms">add</span>Nouveau</button></div>
-   ${exercises().length?`<div class="list">${sortedEx().map(m=>{const n=S.entries.filter(e=>e.values[m.id]!=null).length;const pa=parentOf(m);return `<button class="row" data-met="${m.id}">${exTile(m)}
-     <span class="et"><b>${esc(m.name)}</b><span>${pa?esc(pa.name)+(pa.sub?' · '+esc(pa.sub):''):'Aucune activité liée'} · ${n} séance${n>1?'s':''}</span></span><span class="ms chev">chevron_right</span></button>`}).join('')}</div>`:'<div class="empty">Aucun exercice. Ajoute par exemple tes exercices de musculation.</div>'}
+   ${exercises().length?`<div class="list">${sortedEx().map(m=>{const n=S.entries.filter(e=>e.values[m.id]!=null).length;const ps=parents(m);
+     const where=ps.length?ps.map(a=>esc(a.sub||a.name)).join(', '):'Aucune activité liée';return `<button class="row" data-met="${m.id}">${exTile(m)}
+     <span class="et"><b>${esc(m.name)}</b><span>${where} · ${EX_TYPES[m.type].label.toLowerCase()} · ${n} séance${n>1?'s':''}</span></span><span class="ms chev">chevron_right</span></button>`}).join('')}</div>`:'<div class="empty">Aucun exercice. Ajoute par exemple tes exercices de musculation.</div>'}
    <div class="ph"><h2>Mode intime</h2></div>
    <div class="setrow"><label for="intSw"><b>Activités intimes</b><span>${intimateOn()?'Visibles dans la semaine, les activités et la saisie.':'Masquées partout. Rien n\'est supprimé.'}</span></label>
      <button class="switch" id="intSw" role="switch" aria-checked="${intimateOn()}" data-intimate aria-label="Mode intime"></button></div>
@@ -237,11 +261,13 @@ function renderStats(){
       let lo=Math.min(...ys),hi=Math.max(...ys);if(lo===hi){lo-=1;hi+=1}
       // durées : graduations en minutes entières, pour que l'axe « 0 h 30 » ne répète pas la même étiquette
       let step=niceStep((hi-lo)/3);if(m.type==='duration')step=Math.max(60,Math.round(step/60)*60);
+      if(m.type==='hold')step=step>=60?Math.round(step/60)*60:[5,10,15,30].find(x=>x>=step)||60;
+      if(m.type==='reps')step=Math.max(1,Math.round(step));
       lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;
       const t0=first.t,t1=last.t;
       const X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R);
       const Y=y=>{const f=(y-lo)/(hi-lo);return lowBetter?T+f*(H-T-B):H-B-f*(H-T-B)};
-      let g='';for(let v=lo;v<=hi+step/2;v+=step){const yy=Y(v).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${+yy+4}" text-anchor="end" font-size="11" fill="var(--muted)" font-family="Barlow, sans-serif">${esc(fmtY(m,v).replace(' kg',''))}</text>`}
+      let g='';for(let v=lo;v<=hi+step/2;v+=step){const yy=Y(v).toFixed(1);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${+yy+4}" text-anchor="end" font-size="11" fill="var(--muted)" font-family="Barlow, sans-serif">${esc(fmtY(m,v).replace(/ (kg|reps)$/,''))}</text>`}
       const line=pts.map((p,i)=>`${i?'L':'M'}${X(p.t).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
       const base=(H-B).toFixed(1);
       const area=`${line}L${X(t1).toFixed(1)},${base}L${X(t0).toFixed(1)},${base}Z`;
@@ -249,7 +275,7 @@ function renderStats(){
       // avec 2 points, la date du milieu se superposerait à la dernière
       const xl=(pts.length>2?[[first,'start'],[mid,'middle'],[last,'end']]:[[first,'start'],[last,'end']]).map(([p,anchor])=>`<text x="${X(p.t).toFixed(1)}" y="${H-8}" text-anchor="${anchor}" font-size="11" fill="var(--muted)" font-family="Barlow, sans-serif">${shortDate(p.d)}</text>`).join('');
       const dots=pts.map((p,i)=>i===pts.length-1?`<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="6" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5"/>`:`<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="2.6" fill="var(--accent)"/>`).join('');
-      body+=`<div class="chart"><div class="cap"><span>${esc(mLabel(m))}${m.type==='sets'?' · charge (kg)':''}</span><span>${lowBetter?'plus haut = plus rapide':pts.length+' valeurs'}</span></div>
+      body+=`<div class="chart"><div class="cap"><span>${esc(mLabel(m))}${{sets:' · charge (kg)',reps:' · répétitions totales',hold:' · durée'}[m.type]||''}</span><span>${lowBetter?'plus haut = plus rapide':pts.length+' valeurs'}</span></div>
         <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution de ${esc(m.name)}">${g}
         <path d="${area}" fill="var(--accent)" fill-opacity=".12"/><path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${xl}</svg></div>`;
       body+=`<div class="ph"><h2>Historique</h2></div><div class="list hist">${pts.slice(-8).reverse().map(p=>{const a=act(p.a);return `<div class="row"><span><b style="font-weight:500;color:var(--ink)">${shortDate(p.d)}</b><br><span>${esc(a.name)}${a.sub?' · '+esc(a.sub):''}</span></span><b>${esc(fmt(m,p.v))}</b></div>`}).join('')}</div>`;
@@ -289,19 +315,19 @@ function openEntry(date,id){
 }
 // ordre de la liste des exercices (l'ordre des valeurs renvoyées par la base n'est pas garanti)
 const byMetricOrder=ids=>S.metrics.map(m=>m.id).filter(id=>ids.includes(id));
-function lastMetricsFor(aid){const l=S.entries.filter(e=>e.activityId===aid).sort((a,b)=>a.date<b.date?1:-1)[0];return l?byMetricOrder(Object.keys(l.values)).filter(k=>met(k).type==='sets'&&!met(k).profile):[]}
+function lastMetricsFor(aid){const l=S.entries.filter(e=>e.activityId===aid).sort((a,b)=>a.date<b.date?1:-1)[0];return l?byMetricOrder(Object.keys(l.values)).filter(k=>isEx(met(k))):[]}
 // activité intime : ni exercices ni mesures ; activité à profil : ses champs fixes ; sinon les exercices,
 // préremplis (vides) pour une nouvelle séance avec les exercices liés à l'activité, à défaut ceux de sa dernière séance
 function syncOrder(){if(!draft.activityId)return;
   if(isInt(draft.activityId)){draft.order=[];draft.raw={};return}
   const pr=profileOf(draft.activityId);
   if(pr){const ids=fieldIds(pr);draft.order=ids;ids.forEach(k=>{if(!draft.raw[k])draft.raw[k]=toRaw(met(k),null)})}
-  else{draft.order=draft.order.filter(k=>met(k)&&met(k).type==='sets');if(draft.isNew&&!draft.order.length){const ln=linkedEx(draft.activityId).map(m=>m.id);draft.order=ln.length?ln:lastMetricsFor(draft.activityId);draft.order.forEach(k=>{if(!draft.raw[k])draft.raw[k]=toRaw(met(k),null)})}}
+  else{draft.order=draft.order.filter(k=>isEx(met(k)));if(draft.isNew&&!draft.order.length){const ln=linkedEx(draft.activityId).map(m=>m.id);draft.order=ln.length?ln:lastMetricsFor(draft.activityId);draft.order.forEach(k=>{if(!draft.raw[k])draft.raw[k]=toRaw(met(k),null)})}}
   Object.keys(draft.raw).forEach(k=>{if(!draft.order.includes(k))delete draft.raw[k]})}
 function drawEntry(err){
   const d=pISO(draft.date);const wd=(d.getDay()+6)%7;
   const avail=sortedEx().filter(m=>!draft.order.includes(m.id));const prof=profileOf(draft.activityId);
-  const availL=avail.filter(m=>m.activityId===draft.activityId),availO=avail.filter(m=>m.activityId!==draft.activityId);
+  const availL=avail.filter(m=>m.acts.includes(draft.activityId)),availO=avail.filter(m=>!m.acts.includes(draft.activityId));
   const opts=l=>l.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
   const taken=new Set(S.entries.filter(x=>x.date===draft.date&&x.id!==draft.id).map(x=>x.activityId));
   const achB=a=>`<button class="ach${a.id===draft.activityId?' on':''}" data-pick="${a.id}" ${taken.has(a.id)?'disabled':''}>${tileH(a)}<span class="at"><b>${esc(a.name)}</b><span>${taken.has(a.id)?'Déjà déclarée ce jour':esc(a.sub)||'&nbsp;'}</span></span></button>`;
@@ -310,7 +336,7 @@ function drawEntry(err){
   `<div class="fs"><div class="fl">Activité${intimateOn()?`<button class="lnk" data-showint>${draft.showInt?'Masquer':'Afficher'} les activités intimes</button>`:''}</div><div class="agrid">${normalActs().map(achB).join('')}</div>
    ${intimateOn()&&draft.showInt?`<div class="sub">Activités intimes</div>${intimateActs().length?`<div class="agrid">${intimateActs().map(achB).join('')}</div>`:'<p class="hint">Crée tes activités intimes dans l\'onglet Activités.</p>'}`:''}</div>
   <div class="fs"><label class="fl" for="fDesc">Description <span id="cDesc">${draft.desc.length}/250</span></label><textarea class="inp" id="fDesc" maxlength="250" placeholder="Comment s'est passée la séance ?">${esc(draft.desc)}</textarea></div>
-  <div class="fs"><div class="fl">Sensation</div><div class="stars">${[1,2,3,4,5].map(i=>`<button class="${i<=draft.rating?'on':''}" data-rate="${i}" aria-label="${i} étoile${i>1?'s':''}"><span class="ms${i<=draft.rating?' fill':''}">star</span></button>`).join('')}</div></div>
+  ${intim?'':`<div class="fs"><div class="fl">Sensation</div><div class="stars">${[1,2,3,4,5].map(i=>`<button class="${i<=draft.rating?'on':''}" data-rate="${i}" aria-label="${i} étoile${i>1?'s':''}"><span class="ms${i<=draft.rating?' fill':''}">star</span></button>`).join('')}</div></div>`}
   ${!draft.activityId||intim?'':`<div class="fs"><div class="fl">${prof?PROFILES[prof].label:'Exercices'}</div>${draft.order.map(k=>metInput(met(k))).join('')}
    ${prof?`<div class="calc" id="calc">${calcTxt()}</div>`:avail.length?`<select class="inp" id="fAddMet"><option value="">+ Ajouter un exercice…</option>${availL.length&&availO.length?`<optgroup label="Liés à cette activité">${opts(availL)}</optgroup><optgroup label="Autres exercices">${opts(availO)}</optgroup>`:opts(avail)}</select>`:draft.order.length?'':'<p class="hint">Crée tes exercices dans l\'onglet Activités.</p>'}</div>`}
   ${err?`<p class="err">${esc(err)}</p>`:''}
@@ -321,10 +347,12 @@ function metInput(m){const r=draft.raw[m.id];const t=TYPES[m.type];
   const f=(part,label,mode)=>`<label><input class="inp num" inputmode="${mode}"${mode==='numeric'?' pattern="[0-9]*"':''} id="m-${m.id}-${part}" data-mi="${m.id}" data-part="${part}" value="${esc(r[part])}">${label}</label>`;
   let inp;
   if(m.type==='sets')inp=`<div class="sets">${f('s','séries','numeric')}<i>×</i>${f('kg','kg','decimal')}<i>×</i>${f('r','reps','numeric')}</div>`;
+  else if(m.type==='reps')inp=`<div class="sets two">${f('s','séries','numeric')}<i>×</i>${f('r','reps','numeric')}</div>`;
+  else if(m.type==='hold')inp=`<div class="dur">${f('m','minutes','numeric')}${f('x','secondes','numeric')}</div>`;
   else if(m.type==='duration')inp=`<div class="dur">${f('h','heures','numeric')}${f('m','minutes','numeric')}</div>`;
   else inp=`<input class="inp num" id="mi-${m.id}" data-mi="${m.id}" inputmode="decimal" value="${esc(r)}">`;
-  let unit=m.type==='number'?m.unit:m.type==='sets'||m.type==='duration'?'':t.unit;if(unit&&unit.toLowerCase()===m.name.toLowerCase())unit='';
-  return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${m.type==='sets'?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)}"><span class="ms">remove_circle_outline</span></button>`:''}</header>${inp}</div>`}
+  let unit=m.type==='number'?m.unit:isExType(m.type)||m.type==='duration'?'':t.unit;if(unit&&unit.toLowerCase()===m.name.toLowerCase())unit='';
+  return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${isEx(m)?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)}"><span class="ms">remove_circle_outline</span></button>`:''}</header>${inp}</div>`}
 // allure = durée / distance (s/km, arrondi à la seconde) ; vitesse = distance / heures (1 décimale)
 function compute(values,p){if(!p||!PROFILES[p].auto.length)return null;const km=values[bid(p,'dist')],sec=values[bid(p,'dur')];
   if(!(km>0)||!(sec>0))return null;const out={};
@@ -344,6 +372,10 @@ function saveEntry(){
       // trois cases vides = exercice ignoré
       if(miss.length&&miss.length<3)return drawEntry(`« ${m.name} » : remplis aussi ${miss.join(' et ')}.`);
       if(v!==null&&(isNaN(v.s)||isNaN(v.r)||!Number.isInteger(v.s)||!Number.isInteger(v.r)||isNaN(v.kg)))return drawEntry(`« ${m.name} » : séries et reps en nombres entiers, kg en nombre (virgule acceptée).`)}
+    if(m.type==='reps'){const r=draft.raw[k];const miss=[['s','séries'],['r','reps']].filter(([p])=>!String(r[p]).trim()).map(x=>x[1]);
+      if(miss.length===1)return drawEntry(`« ${m.name} » : remplis aussi ${miss[0]}.`);
+      if(v!==null&&(typeof v!=='object'||!Number.isInteger(v.s)||!Number.isInteger(v.r)))return drawEntry(`« ${m.name} » : séries et reps en nombres entiers.`)}
+    if(m.type==='hold'&&isNaN(v))return drawEntry(`« ${m.name} » : minutes et secondes en nombres entiers, secondes de 0 à 59.`);
     if(m.type==='duration'&&isNaN(v))return drawEntry(`« ${m.name} » : heures et minutes en nombres entiers.`);
     if(v===null)continue;
     // isNaN() sur un objet {s,kg,r} vaut toujours true : on teste ses champs
@@ -354,9 +386,9 @@ function saveEntry(){
   if((!was||was.date!==draft.date)&&dayCount(draft.date)>=MAX_PER_DAY)return drawEntry(`${MAX_PER_DAY} activités maximum par jour.`);
   if(isInt(draft.activityId))for(const k in values)delete values[k];
   const c=compute(values,profileOf(draft.activityId));if(c)Object.assign(values,c);
-  const rows=Object.entries(values).map(([id,v])=>typeof v==='object'?{metric_id:id,sets:v.s,kg:v.kg,reps:v.r}:{metric_id:id,value:v});
+  const rows=Object.entries(values).map(([id,v])=>typeof v!=='object'?{metric_id:id,value:v}:met(id).type==='reps'?{metric_id:id,sets:v.s,reps:v.r}:{metric_id:id,sets:v.s,kg:v.kg,reps:v.r});
   const isNew=draft.isNew,dr=draft;
-  persist(async()=>{const{error}=await sb.rpc('st_save_session',{p_id:dr.id,p_activity_id:dr.activityId,p_date:dr.date,p_description:dr.desc.slice(0,250),p_rating:dr.rating,p_values:rows});if(error)throw error},
+  persist(async()=>{const{error}=await sb.rpc('st_save_session',{p_id:dr.id,p_activity_id:dr.activityId,p_date:dr.date,p_description:dr.desc.slice(0,250),p_rating:isInt(dr.activityId)?0:dr.rating,p_values:rows});if(error)throw error},
     isNew?'Séance ajoutée':'Séance mise à jour',drawEntry);
 }
 
@@ -383,26 +415,35 @@ function saveAct(){if(!draft.name.trim())return drawAct('Donne un nom à l\'acti
   persist(async()=>{const{error}=dr.isNew?await sb.from('st_activities').insert({...rec,intimate:!!dr.intimate,position:nextPos(S.activities)}):await sb.from('st_activities').update(rec).eq('id',dr.id);if(error)throw error},
     'Activité enregistrée',drawAct)}
 
-/* exercice (toujours séries × kg × reps ; les mesures intégrées ne passent pas par ici) */
-// activité liée : facultative ; icône null = celle de l'activité liée (sinon fitness_center)
+/* exercice : système de mesure, activités liées (plusieurs possibles), icône (null = automatique d'après le nom) */
 function openMet(id){const m=id&&exercises().find(x=>x.id===id);
-  draft=m?{activityId:null,icon:null,...m,isNew:false}:{id:null,name:'',activityId:null,icon:null,isNew:true};openSheet('met');drawMet()}
+  draft=m?{...m,acts:[...m.acts],origType:m.type,isNew:false}:{id:null,name:'',type:'sets',origType:'sets',acts:[],icon:null,isNew:true};
+  draft.nVals=m?S.entries.filter(e=>e.values[m.id]!=null).length:0;openSheet('met');drawMet()}
+// changer de système : séries × kg × reps -> séries × reps garde séries et reps ; tout autre changement efface les valeurs
+const typeLoss=dr=>dr.isNew||dr.type===dr.origType||!dr.nVals?null:dr.origType==='sets'&&dr.type==='reps'?'kg':'all';
 function drawMet(err){
-  const la=linkable();const cur=exIcon(draft);const parent=parentOf(draft);
-  // un lien devenu invalide (activité passée en course, par exemple) reste affiché jusqu'au changement
-  const opts=parent&&!la.includes(parent)?[parent,...la]:la;
-  const icons=ICONS.includes(cur)?ICONS:[cur,...ICONS];
+  const la=linkable();const cur=exIcon(draft);
+  // un lien devenu invalide (activité passée en course, par exemple) reste affiché jusqu'au retrait
+  const opts=[...S.activities.filter(a=>draft.acts.includes(a.id)&&!la.includes(a)),...la];
+  const loss=typeLoss(draft);const n=draft.nVals;
+  const warn=loss==='kg'?`Les charges (kg) déjà saisies seront effacées ; séries et reps sont conservées (${n} séance${n>1?'s':''}).`
+    :loss==='all'?`Les valeurs déjà saisies pour cet exercice (${n} séance${n>1?'s':''}) seront supprimées.`:'';
+  const achL=a=>`<button class="ach${draft.acts.includes(a.id)?' on':''}" data-lnk="${a.id}" aria-pressed="${draft.acts.includes(a.id)}">${tileH(a)}<span class="at"><b>${esc(a.name)}</b><span>${esc(a.sub)||'&nbsp;'}</span></span></button>`;
   $sb.innerHTML=head(draft.isNew?'Nouvel exercice':'Modifier l\'exercice')+
-  `<div class="fs"><label class="fl" for="mName">Nom</label><input class="inp" id="mName" maxlength="40" value="${esc(draft.name)}"><p class="hint">Saisi en séries × kg × reps à chaque séance.</p></div>
-   <div class="fs"><label class="fl" for="mAct">Activité liée</label><select class="inp" id="mAct"><option value="">Aucune</option>${opts.map(a=>`<option value="${a.id}"${a.id===draft.activityId?' selected':''}>${esc(a.name)}${a.sub?' · '+esc(a.sub):''}</option>`).join('')}</select>
-     <p class="hint">Proposé automatiquement quand tu déclares une séance de cette activité.</p></div>
-   <div class="fs"><div class="fl icg-auto"><span>Icône</span>${draft.icon?`<button class="lnk" data-iconauto>${parent?'Reprendre celle de l\'activité':'Icône par défaut'}</button>`:`<span>${parent?'Celle de l\'activité':'Par défaut'}</span>`}</div>
-     <div class="icgrid" style="--c:var(--${exColor(draft)})">${icons.map(ic=>`<button class="ic${ic===cur?' on':''}" data-icon="${ic}" aria-label="${ic.replace(/_/g,' ')}"><span class="ms">${ic}</span></button>`).join('')}</div></div>
+  `<div class="fs"><label class="fl" for="mName">Nom</label><input class="inp" id="mName" maxlength="40" value="${esc(draft.name)}"></div>
+   <div class="fs"><div class="fl">Système de mesure</div><div class="seg" role="radiogroup">${Object.entries(EX_TYPES).map(([k,t])=>`<button role="radio" aria-checked="${k===draft.type}" class="${k===draft.type?'on':''}" data-extype="${k}">${t.label}</button>`).join('')}</div>
+     <p class="hint">${EX_TYPES[draft.type].hint}</p>${warn?`<p class="warn">${esc(warn)}</p>`:''}</div>
+   <div class="fs"><div class="fl">Activités liées<span class="fv">${draft.acts.length||'Aucune'}</span></div>${opts.length?`<div class="agrid">${opts.map(achL).join('')}</div>`:'<p class="hint">Aucune activité possible : crée une activité qui n\'est ni intime, ni course, vélo, natation ou randonnée.</p>'}
+     <p class="hint">Proposé automatiquement quand tu déclares une séance d'une de ces activités.</p></div>
+   <div class="fs"><div class="fl icg-auto"><span>Icône</span>${draft.icon?`<button class="lnk" data-iconauto>Icône automatique</button>`:'<span class="fv">Automatique, d\'après le nom</span>'}</div>
+     <div class="icgrid" style="--c:var(--${exColor(draft)})">${Object.entries(EXI).map(([k,v])=>`<button class="ic${k===cur?' on':''}" data-icon="${k}" aria-label="${esc(v.label)}" title="${esc(v.label)}">${icoH(k)}</button>`).join('')}</div></div>
    ${err?`<p class="err">${esc(err)}</p>`:''}
-   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`}
+   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary${draft.armed?' danger-fill':''}" data-save>${draft.armed?'Confirmer le changement':'Enregistrer'}</button></div>`}
 function saveMet(){if(!draft.name.trim())return drawMet('Donne un nom à l\'exercice.');
-  const rec={name:draft.name.trim().slice(0,40),activity_id:draft.activityId||null,icon:draft.icon||null},dr=draft;
-  persist(async()=>{const{error}=dr.isNew?await sb.from('st_metrics').insert({...rec,type:'sets',position:nextPos(S.metrics)}):await sb.from('st_metrics').update(rec).eq('id',dr.id);if(error)throw error},
+  // changement de système qui efface des données : second appui pour confirmer
+  if(typeLoss(draft)&&!draft.armed){draft.armed=true;return drawMet()}
+  const dr=draft;
+  persist(async()=>{const{error}=await sb.rpc('st_save_exercise',{p_id:dr.id,p_name:dr.name.trim().slice(0,40),p_type:dr.type,p_icon:dr.icon||null,p_activity_ids:dr.acts});if(error)throw error},
     'Exercice enregistré',drawMet)}
 
 // les séances d'une activité et les valeurs d'un exercice partent en cascade côté base
@@ -459,20 +500,23 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
   if(sheetKind==='act'&&(b=t.closest('[data-color]'))){draft.color=b.dataset.color;$sb.querySelectorAll('.swb').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('icg').style.setProperty('--c',`var(--${draft.color})`);document.getElementById('cName').textContent=COLORS.find(c=>c[0]===draft.color)[1];return}
   if(sheetKind==='act'&&(b=t.closest('[data-icon]'))){draft.icon=b.dataset.icon;$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x===b))}
   if(sheetKind==='met'){
-    // choisir l'icône héritée revient à ne rien choisir (icon null)
-    if(b=t.closest('[data-icon]')){const inh=exIcon({...draft,icon:null});draft.icon=b.dataset.icon===inh?null:b.dataset.icon;return drawMet()}
-    if(t.closest('[data-iconauto]')){draft.icon=null;return drawMet()}}
+    // choisir l'icône automatique revient à ne rien choisir (icon null)
+    if(b=t.closest('[data-icon]')){draft.icon=b.dataset.icon===guessIcon(draft.name)?null:b.dataset.icon;return drawMet()}
+    if(t.closest('[data-iconauto]')){draft.icon=null;return drawMet()}
+    if(b=t.closest('[data-extype]')){draft.type=b.dataset.extype;draft.armed=false;return drawMet()}
+    if(b=t.closest('[data-lnk]')){const id=b.dataset.lnk;draft.acts=draft.acts.includes(id)?draft.acts.filter(x=>x!==id):[...draft.acts,id];return drawMet()}}
 });
 $sb.addEventListener('input',e=>{const t=e.target;
   if(t.id==='fDesc'){draft.desc=t.value;document.getElementById('cDesc').textContent=`${t.value.length}/250`}
   else if(t.dataset.mi){const k=t.dataset.mi;if(t.dataset.part)draft.raw[k][t.dataset.part]=t.value;else draft.raw[k]=t.value;const c=document.getElementById('calc');if(c)c.innerHTML=calcTxt()}
   else if(t.id==='aName')draft.name=t.value;
   else if(t.id==='aSub'){draft.sub=t.value;document.getElementById('cSub').textContent=`${t.value.length}/80`}
-  else if(t.id==='mName')draft.name=t.value;
+  else if(t.id==='mName'){draft.name=t.value;
+    // icône automatique : suit le nom en direct
+    if(!draft.icon){const k=guessIcon(t.value);$sb.querySelectorAll('.ic').forEach(x=>x.classList.toggle('on',x.dataset.icon===k))}}
 });
 $sb.addEventListener('change',e=>{const t=e.target;
   if(t.id==='fAddMet'&&t.value){draft.order.push(t.value);draft.raw[t.value]=toRaw(met(t.value),null);drawEntry();const f=$sb.querySelector(`[data-mi="${t.value}"]`);f&&f.focus()}
-  if(t.id==='mAct'){draft.activityId=t.value||null;drawMet()}
 });
 let rT;window.addEventListener('resize',()=>{clearTimeout(rT);rT=setTimeout(()=>{if(user&&tab==='week'&&!$tabbar.hidden)renderWeek()},150)});
 // app laissée ouverte (écran d'accueil iPhone) : au retour, nouveau jour = nouvelle semaine possible, et données d'un autre appareil

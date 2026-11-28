@@ -49,19 +49,28 @@ activités intimes » dans la fiche séance. Une séance intime n'a que la descr
 Désactivé : activités intimes et leurs séances masquées partout (semaine, compteurs, histogramme,
 saisie), sans rien supprimer. Aucune activité intime de départ.
 
-## Exercices liés à une activité
+## Exercices (v4)
 
-Un exercice peut être lié à une activité non intime et sans profil (`st_metrics.activity_id`). Son icône
-est celle de l'activité liée sauf choix explicite (`st_metrics.icon`, null = héritée, fitness_center
-sans activité), et sa tuile prend la couleur de l'activité. L'onglet Activités trie les exercices par
-activité liée.
+- **Système de mesure** au choix pour chaque exercice (`st_metrics.type`) : `sets` séries × kg × reps,
+  `reps` séries × reps (poids de corps), `hold` durée en minutes et secondes (secondes dans `value`).
+  Changer de système : séries × kg × reps → séries × reps garde séries et reps (kg effacés) ; tout autre
+  changement supprime les valeurs de l'exercice, après un second appui de confirmation dans l'app.
+- **Stats** : charge (kg) pour `sets`, répétitions totales (séries × reps) pour `reps`, durée pour `hold`.
+- **Activités liées** : plusieurs par exercice (`st_exercise_activities`), seulement des activités non
+  intimes et sans profil. Une nouvelle séance d'une activité est préremplie (cases vides) avec ses
+  exercices liés. La tuile prend la couleur de la première activité liée.
+- **Icônes** : jeu dédié de 20 icônes (`exercise-icons.js`, clés `ex_*`, muscles et matériel).
+  `st_metrics.icon` null = icône choisie automatiquement d'après le nom (pompes, tractions, gainage…).
+  Crédits : game-icons.net (CC BY 3.0), Material Design Icons (Apache 2.0), quatre icônes dessinées
+  pour l'app (développé couché, tractions, pompes, gainage).
+- **Séance intime** : ni étoiles ni sensation (note enregistrée à 0).
 
 ## Base de données
 
 Tables du schéma `public`, toutes préfixées `st_`, RLS activée (`auth.uid() = user_id`, rôle
 `authenticated` seulement, aucun droit pour `anon`). SQL : `sql/001_sport_track.sql` (création) puis
 `sql/002_profiles.sql` (profils), puis `sql/003_v3.sql` (plusieurs séances par jour, mode intime,
-exercices liés).
+exercices liés), puis `sql/004_v4.sql` (systèmes de mesure, exercices liés à plusieurs activités).
 
 | Table | Colonnes | Notes |
 |---|---|---|
@@ -69,14 +78,16 @@ exercices liés).
 | `st_metrics` | id, user_id, name (40), type, unit, profile, activity_id, icon, position, created_at | voir ci-dessous ; activity_id : même propriétaire, remis à null si l'activité est supprimée |
 | `st_sessions` | id, user_id, activity_id, date, description (250), rating (0–5), created_at, updated_at | unique (user_id, activity_id, date) ; pas de date future et 10 par jour au plus (trigger `st_sessions_guard`, Europe/Paris) ; supprimée avec son activité |
 | `st_settings` | user_id (clé), intimate_mode (défaut true), updated_at | créée par `st_ensure_defaults` |
-| `st_session_values` | session_id, metric_id, value, sets, kg, reps | clé (session_id, metric_id) ; RLS via la séance parente ; supprimée avec sa séance ou son exercice |
+| `st_session_values` | session_id, metric_id, value, sets, kg, reps | clé (session_id, metric_id) ; RLS via la séance parente ; forme imposée par le type de la mesure (trigger `st_session_values_guard`) ; supprimée avec sa séance ou son exercice |
+| `st_exercise_activities` | user_id, metric_id, activity_id | clé (metric_id, activity_id) ; exercice et activité du même propriétaire ; activité ni intime ni à profil (trigger) ; supprimée avec l'un ou l'autre |
 
 `st_metrics` contient deux sortes de lignes :
 - **Mesures intégrées** (`profile` = run, bike, swim ou hike) : une par couple profil / type, par exemple
   Course · Distance et Vélo · Distance sont distinctes. Ni modifiables ni supprimables (RLS).
   Types : distance, duration, pace, speed, number (longueurs, m D+ ; `unit` renseignée).
-- **Exercices** (`profile` null) : toujours de type `sets`, créés, renommés et supprimés librement ; liés ou
-  non à une activité (trigger `st_metrics_guard` : ni intime ni à profil).
+- **Exercices** (`profile` null) : type `sets`, `reps` ou `hold`, enregistrés par la fonction
+  `st_save_exercise` (nom, système, icône, activités liées en une transaction). `activity_id` est
+  obsolète depuis la v4 (gardée pour les anciennes versions en cache).
 
 Unités de `value` : km (distance), secondes (durée, multiple de 60 pour les saisies), secondes/km (allure),
 km/h (vitesse), nombre (longueurs, mètres). Le type `sets` utilise `sets`, `kg` et `reps`.
