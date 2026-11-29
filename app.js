@@ -321,11 +321,16 @@ const byMetricOrder=ids=>S.metrics.map(m=>m.id).filter(id=>ids.includes(id));
 function lastMetricsFor(aid){const l=S.entries.filter(e=>e.activityId===aid).sort((a,b)=>a.date<b.date?1:-1)[0];return l?byMetricOrder(Object.keys(l.values)).filter(k=>isEx(met(k))):[]}
 // activité intime : ni exercices ni mesures ; activité à profil : ses champs fixes ; sinon les exercices,
 // préremplis (vides) pour une nouvelle séance avec les exercices liés à l'activité, à défaut ceux de sa dernière séance
+const rawEmpty=k=>{const r=draft.raw[k];return r==null||(typeof r==='object'?Object.values(r).every(x=>!String(x).trim()):!String(r).trim())};
 function syncOrder(){if(!draft.activityId)return;
   if(isInt(draft.activityId)){draft.order=[];draft.raw={};return}
   const pr=profileOf(draft.activityId);
   if(pr){const ids=fieldIds(pr);draft.order=ids;ids.forEach(k=>{if(!draft.raw[k])draft.raw[k]=toRaw(met(k),null)})}
-  else{draft.order=draft.order.filter(k=>isEx(met(k)));if(draft.isNew&&!draft.order.length){const ln=linkedEx(draft.activityId).map(m=>m.id);draft.order=ln.length?ln:lastMetricsFor(draft.activityId);draft.order.forEach(k=>{if(!draft.raw[k])draft.raw[k]=toRaw(met(k),null)})}}
+  // tous les exercices liés figurent toujours dans la séance (dans l'ordre de l'activité) ; blanc = pas fait, vert = fait.
+  // Viennent ensuite les exercices non liés ajoutés à la main.
+  else{const ln=linkedEx(draft.activityId).map(m=>m.id);let others=draft.order.filter(k=>isEx(met(k))&&!ln.includes(k));
+    if(!ln.length&&draft.isNew&&!others.length)others=lastMetricsFor(draft.activityId);
+    draft.order=[...ln,...others];draft.order.forEach(k=>{if(!draft.raw[k])draft.raw[k]=toRaw(met(k),null)})}
   Object.keys(draft.raw).forEach(k=>{if(!draft.order.includes(k))delete draft.raw[k]})}
 function drawEntry(err){
   const d=pISO(draft.date);const wd=(d.getDay()+6)%7;
@@ -366,7 +371,7 @@ function metInput(m){const r=draft.raw[m.id];const t=TYPES[m.type];
   else if(m.type==='duration')inp=`<div class="dur">${f('h','heures','numeric')}${f('m','minutes','numeric')}</div>`;
   else inp=`<input class="inp num" id="mi-${m.id}" data-mi="${m.id}" inputmode="decimal" value="${esc(r)}">`;
   let unit=m.type==='number'?m.unit:isExType(m.type)||m.type==='duration'?'':t.unit;if(unit&&unit.toLowerCase()===m.name.toLowerCase())unit='';
-  return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${isEx(m)?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)} de la séance"><span class="ms">close</span></button>`:''}</header>${inp}</div>`}
+  return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${isEx(m)&&linkedEx(draft.activityId).some(x=>x.id===m.id)?`<button class="lnk" data-clearex="${m.id}">Effacer</button>`:isEx(m)?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)} de la séance"><span class="ms">close</span></button>`:''}</header>${inp}</div>`}
 // allure = durée / distance (s/km, arrondi à la seconde) ; vitesse = distance / heures (1 décimale)
 function compute(values,p){if(!p||!PROFILES[p].auto.length)return null;const km=values[bid(p,'dist')],sec=values[bid(p,'dur')];
   if(!(km>0)||!(sec>0))return null;const out={};
@@ -546,8 +551,8 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
   if(t.closest('[data-save]'))return sheetKind==='entry'?saveEntry():sheetKind==='act'?saveAct():saveMet();
   if(sheetKind==='entry'){
     if(b=t.closest('[data-pick]')){const was=draft.activityId;draft.activityId=b.dataset.pick;draft.picking=false;draft.openEx=null;
-      const empty=draft.order.every(k=>{const r=draft.raw[k];return typeof r==='object'?Object.values(r).every(x=>!String(x).trim()):!r});
-      if(draft.isNew&&empty&&was!==draft.activityId){draft.order=[];draft.raw={}}
+      // autre activité : on ne garde que les exercices où quelque chose a été saisi
+      if(was!==draft.activityId)draft.order=draft.order.filter(k=>!rawEmpty(k));
       syncOrder();
       return drawEntry()}
     if(t.closest('[data-changeact]')){draft.picking=true;return drawEntry()}
@@ -556,6 +561,7 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
       const f=draft.openEx&&$sb.querySelector(`[data-mi="${k}"]`);if(f){f.focus({preventScroll:true});reveal(f.closest('.mrow'))}return}
     if(t.closest('[data-showint]')){draft.showInt=!draft.showInt;if(!draft.showInt&&isInt(draft.activityId)){draft.activityId=null;draft.order=[];draft.raw={}}return drawEntry()}
     if(b=t.closest('[data-rate]')){const v=+b.dataset.rate;draft.rating=draft.rating===v?v-1:v;return drawEntry()}
+    if(b=t.closest('[data-clearex]')){const k=b.dataset.clearex;draft.raw[k]=toRaw(met(k),null);drawEntry();const f=$sb.querySelector(`[data-mi="${k}"]`);if(f)f.focus({preventScroll:true});return}
     if(b=t.closest('[data-rmmet]')){const k=b.dataset.rmmet;draft.order=draft.order.filter(x=>x!==k);delete draft.raw[k];if(draft.openEx===k)draft.openEx=null;return drawEntry()}
   }
   if(sheetKind==='act'&&(b=t.closest('[data-color]'))){draft.color=b.dataset.color;$sb.querySelectorAll('.swb').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('icg').style.setProperty('--c',`var(--${draft.color})`);document.getElementById('cName').textContent=COLORS.find(c=>c[0]===draft.color)[1];return}

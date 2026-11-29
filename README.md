@@ -77,8 +77,11 @@ Enregistré par `st_set_activity_exercises(activité, exercices dans l'ordre)` d
 
 Une fois l'activité choisie, seule sa carte reste affichée, avec le lien « Changer le type d'activité ».
 Les exercices liés à l'activité s'affichent en grille de cartes (3 par ligne, nom et icône) : blanche
-tant que rien n'est saisi, verte une fois l'exercice fait. La liste en dessous propose les exercices non
-liés à l'activité (et les exercices liés retirés de la séance). Toucher une carte ouvre ses mesures sous la
+tant que rien n'est saisi, verte une fois l'exercice fait. Tous les exercices liés figurent toujours dans la
+séance, y compris à la réouverture d'une séance enregistrée : ceux qui n'ont pas été faits restent en blanc.
+Un exercice lié se vide avec « Effacer » (il reste dans la grille) ; un exercice non lié ajouté depuis la
+liste « Exercices non liés à cette activité » se retire avec la croix. Seuls les exercices remplis sont
+enregistrés. Toucher une carte ouvre ses mesures sous la
 grille (une seule à la fois), avec une croix pour retirer l'exercice de la séance. En cas d'erreur de
 saisie, la carte concernée s'ouvre. À l'ouverture d'une carte, le clavier s'ouvre et la feuille défile pour
 garder le bloc de saisie au-dessus du clavier (hauteur du clavier lue via `visualViewport`). Les activités à profil (course, vélo…) gardent leurs champs fixes.
