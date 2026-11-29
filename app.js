@@ -195,7 +195,8 @@ function entryChip(e){const a=act(e.activityId);
   ${a.intimate?'':`<span class="minis" aria-label="${e.rating} sur 5">${stars(e.rating)}</span>`}</span></button>`}
 function renderWeek(){
   const weeks=weekList(),bd=byDate();if(wkIdx==null||wkIdx>=weeks.length)wkIdx=weeks.length-1;
-  const counts=weeks.map(m=>{let n=0;for(let i=0;i<7;i++)n+=(bd[iso(addD(m,i))]||[]).length;return n});
+  // décompte des séances (titre et mini-histogramme) : les activités intimes ne comptent pas
+  const counts=weeks.map(m=>{let n=0;for(let i=0;i<7;i++)n+=(bd[iso(addD(m,i))]||[]).filter(e=>!isInt(e.activityId)).length;return n});
   const maxC=Math.max(4,...counts);const start=Math.max(0,weeks.length-9);
   let strip='';for(let i=start;i<weeks.length;i++)strip+=`<button class="bar${i===wkIdx?' on':''}" data-goto="${i}" aria-label="Semaine ${isoWeek(weeks[i])}, ${counts[i]} séances"><i style="height:${Math.round(4+counts[i]/maxC*34)}px"></i><span>S${isoWeek(weeks[i])}</span></button>`;
   let slides='';weeks.forEach(m=>{let h='<div class="wk">';for(let i=0;i<7;i++){const d=addD(m,i),s=iso(d),list=bd[s]||[],fut=s>TODAY_ISO;
