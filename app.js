@@ -204,7 +204,7 @@ function renderWeek(){
       <div class="db${list.length>3?' more':''}">${list.length?list.map(entryChip).join(''):`<div class="rest">${fut?'À venir':'Repos'}</div>`}</div>
       ${fut||dayCount(s)>=MAX_PER_DAY?'<span></span>':`<button class="add" data-add="${s}" aria-label="Ajouter une activité le ${DL[i]} ${d.getDate()}"><span class="ms">add</span></button>`}</div>`}
     slides+=h+'</div>'});
-  $app.innerHTML=`<header class="top"><div class="brand"><b>sport-track</b><button class="pill" data-today ${wkIdx===weeks.length-1?'hidden':''}>Cette semaine</button></div>
+  $app.innerHTML=`<header class="top"><div class="brand"><a class="home" href="/portail/" aria-label="Retour au portail"><span class="ms">apps</span><b>sport-track</b></a><button class="pill" data-today ${wkIdx===weeks.length-1?'hidden':''}>Cette semaine</button></div>
     <div class="wkrow"><div class="wkt"><h1 id="wkT"></h1><p id="wkR" class="num"></p></div>
     <button class="nav" data-step="-1" aria-label="Semaine précédente"><span class="ms">chevron_left</span></button>
     <button class="nav" data-step="1" aria-label="Semaine suivante"><span class="ms">chevron_right</span></button></div>
