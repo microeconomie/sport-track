@@ -166,8 +166,27 @@ function renderLogin(err){
   });
 }
 
+/* accès : table app_access (chaque compte ne lit que ses lignes). Sans accès à sport-track,
+   écran d'attente. Lien vers le portail seulement pour l'admin ou un compte qui a au moins 2 apps.
+   En cas d'erreur réseau on laisse l'app charger (la base protège de toute façon). */
+let showPortal=false;
+async function checkAccess(){
+  try{const{data,error}=await sb.from('app_access').select('app');if(error)return null;return new Set((data||[]).map(r=>r.app))}
+  catch(_){return null}
+}
+function renderPending(){
+  $tabbar.hidden=true;closeSheet();
+  $app.innerHTML=`<div class="auth"><div class="brand"><b>sport-track</b></div><h1>Accès en attente</h1>
+    <p>Ton compte <b>${esc(user&&user.email||'')}</b> existe bien, mais il n'a pas encore accès à Sport Track. Demande un lien d'invitation à la personne qui gère l'app, puis ouvre-le en étant connecté(e) avec ce compte.</p>
+    <button class="btn" id="pendOut" type="button">Se déconnecter</button></div>`;
+  document.getElementById('pendOut').addEventListener('click',()=>sb.auth.signOut());
+}
+
 async function boot(){
   $tabbar.hidden=true;$app.innerHTML='<div class="loading">Chargement…</div>';
+  const acc=await checkAccess();
+  if(acc&&!acc.has('sport-track'))return renderPending();
+  showPortal=!!acc&&(acc.has('admin')||[...acc].filter(a=>a!=='admin').length>=2);
   try{
     // mesures intégrées manquantes à chaque démarrage, activités de départ au premier lancement
     const{error}=await sb.rpc('st_ensure_defaults');if(error)throw error;
@@ -204,7 +223,7 @@ function renderWeek(){
       <div class="db${list.length>3?' more':''}">${list.length?list.map(entryChip).join(''):`<div class="rest">${fut?'À venir':'Repos'}</div>`}</div>
       ${fut||dayCount(s)>=MAX_PER_DAY?'<span></span>':`<button class="add" data-add="${s}" aria-label="Ajouter une activité le ${DL[i]} ${d.getDate()}"><span class="ms">add</span></button>`}</div>`}
     slides+=h+'</div>'});
-  $app.innerHTML=`<header class="top"><div class="brand"><a class="home" href="/portail/" aria-label="Retour au portail"><span class="ms">apps</span><b>sport-track</b></a><button class="pill" data-today ${wkIdx===weeks.length-1?'hidden':''}>Cette semaine</button></div>
+  $app.innerHTML=`<header class="top"><div class="brand">${showPortal?'<a class="home" href="/portail/" aria-label="Retour au portail"><span class="ms">apps</span><b>sport-track</b></a>':'<span class="home"><b>sport-track</b></span>'}<button class="pill" data-today ${wkIdx===weeks.length-1?'hidden':''}>Cette semaine</button></div>
     <div class="wkrow"><div class="wkt"><h1 id="wkT"></h1><p id="wkR" class="num"></p></div>
     <button class="nav" data-step="-1" aria-label="Semaine précédente"><span class="ms">chevron_left</span></button>
     <button class="nav" data-step="1" aria-label="Semaine suivante"><span class="ms">chevron_right</span></button></div>
