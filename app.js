@@ -85,9 +85,10 @@ const usedProfiles=()=>Object.keys(PROFILES).filter(p=>S.activities.some(a=>PROF
 const isEx=m=>!!m&&!m.profile&&isExType(m.type);
 const exercises=()=>S.metrics.filter(isEx);
 /* mode intime : désactivé, les activités intimes et leurs séances sont masquées partout (rien n'est supprimé) */
-const intimateOn=()=>S.settings.intimate!==false;
+// mode intime : l'agenda bascule entièrement (activé : seulement les activités intimes ; coupé : seulement les autres)
+const intimateOn=()=>S.settings.intimate===true;
 const isInt=aid=>!!(aid&&act(aid).intimate);
-const visible=a=>!a.intimate||intimateOn();
+const visible=a=>!!a.intimate===intimateOn();
 const normalActs=()=>S.activities.filter(a=>!a.intimate);
 const intimateActs=()=>S.activities.filter(a=>a.intimate);
 /* exercices liés : à une ou plusieurs activités non intimes et sans profil (règle aussi imposée par st_exercise_activities_guard) */
@@ -118,7 +119,7 @@ async function load(){
     fetchAll(()=>sb.from('st_sessions').select('id,date,activity_id,description,rating,st_session_values(metric_id,value,sets,kg,reps)').order('date').order('id')),
     sb.from('st_settings').select('intimate_mode').maybeSingle()]);
   if(set.error)throw set.error;
-  S.settings={intimate:set.data?set.data.intimate_mode!==false:true};
+  S.settings={intimate:!!(set.data&&set.data.intimate_mode===true)};
   S.activities=acts.map(a=>({id:a.id,name:a.name,sub:a.subtitle||'',icon:a.icon,color:a.color,position:a.position,intimate:!!a.intimate}));
   S.links=links;const acc={};for(const l of links)(acc[l.metric_id]=acc[l.metric_id]||[]).push(l.activity_id);
   S.metrics=mets.map(m=>({id:m.id,name:m.name,type:m.type,unit:m.unit||'',profile:m.profile,position:m.position,acts:acc[m.id]||[],icon:m.icon||null}));
@@ -215,7 +216,7 @@ function entryChip(e){const a=act(e.activityId);
 function renderWeek(){
   const weeks=weekList(),bd=byDate();if(wkIdx==null||wkIdx>=weeks.length)wkIdx=weeks.length-1;
   // décompte des séances (titre et mini-histogramme) : les activités intimes ne comptent pas
-  const counts=weeks.map(m=>{let n=0;for(let i=0;i<7;i++)n+=(bd[iso(addD(m,i))]||[]).filter(e=>!isInt(e.activityId)).length;return n});
+  const counts=weeks.map(m=>{let n=0;for(let i=0;i<7;i++)n+=(bd[iso(addD(m,i))]||[]).length;return n});
   const maxC=Math.max(4,...counts);const start=Math.max(0,weeks.length-9);
   let strip='';for(let i=start;i<weeks.length;i++)strip+=`<button class="bar${i===wkIdx?' on':''}" data-goto="${i}" aria-label="Semaine ${isoWeek(weeks[i])}, ${counts[i]} séances"><i style="height:${Math.round(4+counts[i]/maxC*34)}px"></i><span>S${isoWeek(weeks[i])}</span></button>`;
   let slides='';weeks.forEach(m=>{let h='<div class="wk">';for(let i=0;i<7;i++){const d=addD(m,i),s=iso(d),list=bd[s]||[],fut=s>TODAY_ISO;
@@ -255,7 +256,7 @@ function renderActs(){
      const where=ps.length?ps.map(a=>esc(a.sub||a.name)).join(', '):'Aucune activité liée';return `<button class="row" data-met="${m.id}">${exTile(m)}
      <span class="et"><b>${esc(m.name)}</b><span>${where} · ${EX_TYPES[m.type].label.toLowerCase()} · ${n} séance${n>1?'s':''}</span></span><span class="ms chev">chevron_right</span></button>`}).join('')}</div>`:'<div class="empty">Aucun exercice. Ajoute par exemple tes exercices de musculation.</div>'}
    <div class="ph"><h2>Mode intime</h2></div>
-   <div class="setrow"><label for="intSw"><b>Activités intimes</b><span>${intimateOn()?'Visibles dans la semaine, les activités et la saisie.':'Masquées partout. Rien n\'est supprimé.'}</span></label>
+   <div class="setrow"><label for="intSw"><b>Activités intimes</b><span>${intimateOn()?'Activé : la semaine et la saisie ne montrent que les activités intimes.':'Coupé : la semaine et la saisie ne montrent que les autres activités.'}</span></label>
      <button class="switch" id="intSw" role="switch" aria-checked="${intimateOn()}" data-intimate aria-label="Mode intime"></button></div>
    <p class="hint">Connecté : ${esc(user&&user.email)}. <button data-logout>Se déconnecter</button></p></div>`}
 
@@ -333,7 +334,6 @@ function openEntry(date,id){
   if(e){draft={id:e.id,isNew:false,date:e.date,activityId:e.activityId,desc:e.desc||'',rating:e.rating||0,order:byMetricOrder(Object.keys(e.values)).filter(k=>!AUTO.includes(met(k).type)),raw:{}};
     draft.order.forEach(k=>draft.raw[k]=toRaw(met(k),e.values[k]));syncOrder()}
   else{draft={id:null,isNew:true,date,activityId:null,desc:'',rating:0,order:[],raw:{}}}
-  draft.showInt=intimateOn()&&isInt(draft.activityId);
   openSheet('entry');drawEntry();
 }
 // ordre de la liste des exercices (l'ordre des valeurs renvoyées par la base n'est pas garanti)
@@ -363,8 +363,7 @@ function drawEntry(err){
   // activité choisie : seule sa carte reste, avec un lien pour en changer
   const picking=!draft.activityId||draft.picking;
   const actBlock=picking
-    ?`<div class="fs"><div class="fl">Activité${intimateOn()?`<button class="lnk" data-showint>${draft.showInt?'Masquer':'Afficher'} les activités intimes</button>`:''}</div><div class="agrid">${normalActs().map(achB).join('')}</div>
-   ${intimateOn()&&draft.showInt?`<div class="sub">Activités intimes</div>${intimateActs().length?`<div class="agrid">${intimateActs().map(achB).join('')}</div>`:'<p class="hint">Crée tes activités intimes dans l\'onglet Activités.</p>'}`:''}</div>`
+    ?(()=>{const L=intimateOn()?intimateActs():normalActs();return `<div class="fs"><div class="fl">${intimateOn()?'Activité intime':'Activité'}</div>${L.length?`<div class="agrid">${L.map(achB).join('')}</div>`:`<p class="hint">Crée tes activités ${intimateOn()?'intimes ':''}dans l'onglet Activités.</p>`}</div>`})()
     :(()=>{const a=act(draft.activityId);return `<div class="fs"><div class="fl">Activité<button class="lnk" data-changeact>Changer le type d'activité</button></div>
    <div class="chosen">${tileH(a)}<span class="at"><b>${esc(a.name)}</b>${a.sub?`<span>${esc(a.sub)}</span>`:''}</span></div></div>`})();
   // exercices : grille de cartes (nom + icône) ; la carte ouverte affiche ses mesures sous la grille
@@ -579,7 +578,6 @@ $sb.addEventListener('click',e=>{const t=e.target;let b;
     if(b=t.closest('[data-openex]')){const k=b.dataset.openex;draft.openEx=draft.openEx===k?null:k;drawEntry();
       // le focus doit rester dans le geste pour que l'iPhone ouvre le clavier
       const f=draft.openEx&&$sb.querySelector(`[data-mi="${k}"]`);if(f){f.focus({preventScroll:true});reveal(f.closest('.mrow'))}return}
-    if(t.closest('[data-showint]')){draft.showInt=!draft.showInt;if(!draft.showInt&&isInt(draft.activityId)){draft.activityId=null;draft.order=[];draft.raw={}}return drawEntry()}
     if(b=t.closest('[data-rate]')){const v=+b.dataset.rate;draft.rating=draft.rating===v?v-1:v;return drawEntry()}
     if(b=t.closest('[data-clearex]')){const k=b.dataset.clearex;draft.raw[k]=toRaw(met(k),null);drawEntry();const f=$sb.querySelector(`[data-mi="${k}"]`);if(f)f.focus({preventScroll:true});return}
     if(b=t.closest('[data-rmmet]')){const k=b.dataset.rmmet;draft.order=draft.order.filter(x=>x!==k);delete draft.raw[k];if(draft.openEx===k)draft.openEx=null;return drawEntry()}

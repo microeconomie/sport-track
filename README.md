@@ -124,3 +124,10 @@ Fonctions (SECURITY INVOKER, donc soumises au RLS) :
 Le SQL est appliqué dans une transaction avec `npx supabase db query --linked -f sql/<fichier>.sql`
 (depuis le dossier ideel-like, relié au projet), hors de l'historique de migrations de la CLI, qui
 appartient à ideel-like.
+
+## Mode intime (v4.3)
+
+Interrupteur en bas de l'onglet Activités, coupé par défaut. Activé, l'agenda bascule entièrement :
+la semaine, son décompte, le mini-histogramme et la saisie (bouton +) ne montrent que les activités
+intimes. Coupé, ils ne montrent que les autres. Les deux ne cohabitent jamais. Rien n'est supprimé
+en basculant. `sql/006_intimate_mode_switch.sql`.
