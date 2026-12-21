@@ -411,7 +411,8 @@ function initWheels(){$sb.querySelectorAll('.wc:not([data-init])').forEach(c=>{c
       const l=c.parentNode.querySelector('.wl');if(l)l.textContent=wLabel(p,i);
       const el=document.getElementById('calc');if(el)el.innerHTML=calcTxt()}};
   const settle=()=>{if(touching)return;const t=Math.round(c.scrollTop/WH)*WH;if(Math.abs(t-c.scrollTop)>0.5)c.scrollTo({top:t,behavior:'smooth'})};
-  c.addEventListener('scroll',()=>{if(!raf)raf=requestAnimationFrame(paint);clearTimeout(endT);endT=setTimeout(settle,110)},{passive:true});
+  // la roue ne défile que verticalement : tout décalage horizontal est annulé aussitôt
+  c.addEventListener('scroll',()=>{if(c.scrollLeft)c.scrollLeft=0;if(!raf)raf=requestAnimationFrame(paint);clearTimeout(endT);endT=setTimeout(settle,110)},{passive:true});
   c.addEventListener('touchstart',()=>{touching=true;clearTimeout(endT)},{passive:true});
   const release=()=>{touching=false;clearTimeout(endT);endT=setTimeout(settle,110)};
   c.addEventListener('touchend',release,{passive:true});c.addEventListener('touchcancel',release,{passive:true});
