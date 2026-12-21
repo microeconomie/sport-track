@@ -46,7 +46,10 @@ const shortDate=s=>{const d=pISO(s);return `${d.getDate()} ${MS[d.getMonth()]}`}
 
 /* ---------- valeurs ---------- */
 const num=v=>Number(v).toLocaleString('fr-FR',{maximumFractionDigits:2});
-const fDur=sec=>{const t=Math.round(sec/60);return `${Math.floor(t/60)} h ${pad(t%60)}`};
+// « 0 h 30 », ou « 0 h 52 min 30 s » quand la durée a des secondes (course)
+const fDur=sec=>{sec=Math.round(sec);const x=sec%60,t=(sec-x)/60;return x?`${Math.floor(t/60)} h ${pad(t%60)} min ${pad(x)} s`:`${Math.floor(t/60)} h ${pad(t%60)}`};
+// la durée d'une course se saisit à la seconde près (allure plus juste) ; les autres à la minute
+const withSec=m=>m.type==='duration'&&m.profile==='run';
 const fPace=sec=>{sec=Math.round(sec);return `${Math.floor(sec/60)}:${pad(sec%60)}`};
 // durée d'exercice : 0:45, 2:30, 1:02:00
 const fHold=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return h?`${h}:${pad(m)}:${pad(x)}`:`${m}:${pad(x)}`};
@@ -58,8 +61,8 @@ function fmt(m,v){switch(m.type){
 // valeur tracée : charge pour séries × kg × reps, répétitions totales pour séries × reps, durée sinon
 const yOf=(m,v)=>m.type==='sets'?v.kg:m.type==='reps'?v.s*v.r:v;
 function fmtY(m,y){switch(m.type){case'duration':return fDur(y);case'pace':return fPace(y);case'sets':return num(y)+' kg';case'reps':return num(y)+' reps';case'hold':return fHold(y);default:return num(y)}}
-function toRaw(m,v){if(v==null)return m.type==='sets'?{s:'',kg:'',r:''}:m.type==='reps'?{s:'',r:''}:m.type==='hold'?{m:'',x:''}:m.type==='duration'?{h:'',m:''}:'';
-  switch(m.type){case'duration':{const t=Math.round(v/60);return{h:String(Math.floor(t/60)),m:String(t%60)}}
+function toRaw(m,v){if(v==null)return m.type==='sets'?{s:'',kg:'',r:''}:m.type==='reps'?{s:'',r:''}:m.type==='hold'?{m:'',x:''}:m.type==='duration'?(withSec(m)?{h:'',m:'',s:''}:{h:'',m:''}):'';
+  switch(m.type){case'duration':{if(withSec(m)){const x=Math.round(v)%60,t=(Math.round(v)-x)/60;return{h:String(Math.floor(t/60)),m:String(t%60),s:String(x)}}const t=Math.round(v/60);return{h:String(Math.floor(t/60)),m:String(t%60)}}
     case'pace':return fPace(v);case'sets':return{s:String(v.s),kg:num(v.kg),r:String(v.r)};
     case'reps':return{s:String(v.s),r:String(v.r)};case'hold':{const t=Math.round(v);return{m:String(Math.floor(t/60)),x:String(t%60)}}default:return num(v).replace(/\s/g,'')}}
 const pNum=s=>{s=String(s||'').trim().replace(/\s/g,'').replace(',','.');if(!s)return null;const n=Number(s);return isFinite(n)&&n>=0?n:NaN};
@@ -69,7 +72,7 @@ function fromRaw(m,r){
   // minutes vide = 0 ; secondes de 0 à 59 ; tout vide (ou 0:00) = exercice ignoré
   if(m.type==='hold'){const mi=pNum(r.m),x=pNum(r.x);if(mi==null&&x==null)return null;if([mi,x].some(v=>v!=null&&(isNaN(v)||!Number.isInteger(v)))||(x!=null&&x>59))return NaN;const t=(mi||0)*60+(x||0);return t>0?t:null}
   // heures vide = 0 ; tout vide (ou 0 h 00) = mesure ignorée
-  if(m.type==='duration'){const h=pNum(r.h),mi=pNum(r.m);if(h==null&&mi==null)return null;if([h,mi].some(x=>x!=null&&(isNaN(x)||!Number.isInteger(x))))return NaN;const t=(h||0)*3600+(mi||0)*60;return t>0?t:null}
+  if(m.type==='duration'){const h=pNum(r.h),mi=pNum(r.m),se=withSec(m)?pNum(r.s):null;if(h==null&&mi==null&&se==null)return null;if([h,mi,se].some(x=>x!=null&&(isNaN(x)||!Number.isInteger(x)))||(se!=null&&se>59))return NaN;const t=(h||0)*3600+(mi||0)*60+(se||0);return t>0?t:null}
   return pNum(r)}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -387,7 +390,7 @@ function metInput(m){const r=draft.raw[m.id];const t=TYPES[m.type];
   if(m.type==='sets')inp=`<div class="sets">${f('s','séries','numeric')}<i>×</i>${f('kg','kg','decimal')}<i>×</i>${f('r','reps','numeric')}</div>`;
   else if(m.type==='reps')inp=`<div class="sets two">${f('s','séries','numeric')}<i>×</i>${f('r','reps','numeric')}</div>`;
   else if(m.type==='hold')inp=`<div class="dur">${f('m','minutes','numeric')}${f('x','secondes','numeric')}</div>`;
-  else if(m.type==='duration')inp=`<div class="dur">${f('h','heures','numeric')}${f('m','minutes','numeric')}</div>`;
+  else if(m.type==='duration')inp=withSec(m)?`<div class="dur three">${f('h','heures','numeric')}${f('m','minutes','numeric')}${f('s','secondes','numeric')}</div>`:`<div class="dur">${f('h','heures','numeric')}${f('m','minutes','numeric')}</div>`;
   else inp=`<input class="inp num" id="mi-${m.id}" data-mi="${m.id}" inputmode="decimal" value="${esc(r)}">`;
   let unit=m.type==='number'?m.unit:isExType(m.type)||m.type==='duration'?'':t.unit;if(unit&&unit.toLowerCase()===m.name.toLowerCase())unit='';
   return `<div class="mrow"><header><span>${esc(m.name)}${unit?`<small>${esc(unit)}</small>`:''}</span>${isEx(m)&&linkedEx(draft.activityId).some(x=>x.id===m.id)?`<button class="lnk" data-clearex="${m.id}">Effacer</button>`:isEx(m)?`<button data-rmmet="${m.id}" aria-label="Retirer ${esc(m.name)} de la séance"><span class="ms">close</span></button>`:''}</header>${inp}</div>`}
@@ -414,7 +417,7 @@ function saveEntry(){
       if(miss.length===1)return drawEntry(`« ${m.name} » : remplis aussi ${miss[0]}.`);
       if(v!==null&&(typeof v!=='object'||!Number.isInteger(v.s)||!Number.isInteger(v.r)))return drawEntry(`« ${m.name} » : séries et reps en nombres entiers.`)}
     if(m.type==='hold'&&isNaN(v))return drawEntry(`« ${m.name} » : minutes et secondes en nombres entiers, secondes de 0 à 59.`);
-    if(m.type==='duration'&&isNaN(v))return drawEntry(`« ${m.name} » : heures et minutes en nombres entiers.`);
+    if(m.type==='duration'&&isNaN(v))return drawEntry(withSec(m)?`« ${m.name} » : heures, minutes et secondes en nombres entiers, secondes de 0 à 59.`:`« ${m.name} » : heures et minutes en nombres entiers.`);
     if(v===null)continue;
     // isNaN() sur un objet {s,kg,r} vaut toujours true : on teste ses champs
     if(typeof v==='object'?Object.values(v).some(isNaN):isNaN(v))return drawEntry(`Valeur invalide pour « ${m.name} ».`);
