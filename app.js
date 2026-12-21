@@ -384,31 +384,41 @@ function drawEntry(err){
   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`;
 }
 // aucun placeholder : rien ne doit ressembler à une valeur saisie
-/* durée de course : roues heures / minutes / secondes à faire défiler, comme le minuteur de l'iPhone.
-   Chaque roue est une liste qui défile pour de vrai (élan natif) et se cale sur une valeur
-   (scroll-snap) ; la valeur au centre, dans le bandeau, est celle retenue. Toucher une valeur
-   l'amène au centre ; au clavier, flèches haut et bas. */
-const HMS={h:{max:23,label:'heure',labels:'heures'},m:{max:59,label:'min',labels:'min'},s:{max:59,label:'s',labels:'s'}};
-const WH=40;  // hauteur d'une ligne de roue, en px (5 lignes visibles)
+/* durée de course : roues heures / minutes / secondes, sur le modèle du minuteur de l'iPhone.
+   - défilement natif (élan de l'iPhone), puis calage doux sur la valeur la plus proche une fois
+     le doigt levé et l'élan retombé (pas de scroll-snap strict, qui donne un arrêt sec) ;
+   - effet de cylindre : chaque chiffre s'incline (rotateX) et s'estompe selon sa distance au centre ;
+   - bandeau gris sur toute la largeur : la valeur retenue y reste droite et nette, avec son libellé.
+   Toucher une valeur l'amène au centre ; au clavier, flèches haut et bas. */
+const HMS={h:{max:23,one:'heure',many:'heures'},m:{max:59,one:'minute',many:'minutes'},s:{max:59,one:'s',many:'s'}};
+const WH=34,WROWS=7,WPAD=WH*(WROWS-1)/2;   // ligne de 34 px, 7 lignes visibles
+const wLabel=(p,v)=>v>1?HMS[p].many:HMS[p].one;
 function hmsPicker(m){const r=draft.raw[m.id];
   const col=p=>{const v=Math.min(HMS[p].max,Math.max(0,parseInt(r[p],10)||0));
-    let items='';for(let i=0;i<=HMS[p].max;i++)items+=`<div class="wi${i===v?' on':''}" data-v="${i}">${i}</div>`;
-    return `<div class="wcol"><div class="wc" data-wheel="${m.id}" data-part="${p}" data-v="${v}" tabindex="0" role="spinbutton" aria-label="${HMS[p].labels}" aria-valuemin="0" aria-valuemax="${HMS[p].max}" aria-valuenow="${v}">${items}</div>
-      <span class="wl" aria-hidden="true">${v>1&&p==='h'?HMS[p].labels:HMS[p].label}</span></div>`};
+    let items='';for(let i=0;i<=HMS[p].max;i++)items+=`<div class="wi" data-v="${i}">${i}</div>`;
+    return `<div class="wcol"><div class="wc" data-wheel="${m.id}" data-part="${p}" data-v="${v}" tabindex="0" role="spinbutton" aria-label="${HMS[p].many}" aria-valuemin="0" aria-valuemax="${HMS[p].max}" aria-valuenow="${v}">${items}</div>
+      <span class="wl" aria-hidden="true">${wLabel(p,v)}</span></div>`};
   requestAnimationFrame(initWheels);
   return `<div class="wheel"><div class="wband" aria-hidden="true"></div>${col('h')}${col('m')}${col('s')}</div>`}
 function initWheels(){$sb.querySelectorAll('.wc:not([data-init])').forEach(c=>{c.dataset.init='1';
-  c.scrollTop=(+c.dataset.v)*WH;let t,raf;
-  const mark=()=>{const i=Math.max(0,Math.min(c.children.length-1,Math.round(c.scrollTop/WH)));
-    if(+c.dataset.v===i)return;c.dataset.v=i;
-    c.querySelectorAll('.wi.on').forEach(x=>x.classList.remove('on'));c.children[i].classList.add('on');
-    const k=c.dataset.wheel,p=c.dataset.part;draft.raw[k][p]=String(i);c.setAttribute('aria-valuenow',i);
-    const l=c.parentNode.querySelector('.wl');if(l)l.textContent=i>1&&p==='h'?HMS[p].labels:HMS[p].label;
-    const el=document.getElementById('calc');if(el)el.innerHTML=calcTxt()};
-  c.addEventListener('scroll',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(mark);clearTimeout(t);t=setTimeout(mark,120)},{passive:true});
+  const items=[...c.children];let touching=false,endT=null,raf=null;
+  // inclinaison et fondu de chaque chiffre selon sa distance au centre (en lignes)
+  const paint=()=>{raf=null;const pos=c.scrollTop/WH;const lo=Math.max(0,Math.floor(pos)-5),hi=Math.min(items.length-1,Math.ceil(pos)+5);
+    for(let i=lo;i<=hi;i++){const d=i-pos,a=Math.max(-80,Math.min(80,d*20));const it=items[i];
+      it.style.transform=`rotateX(${-a}deg)`;it.style.opacity=Math.max(0,1-Math.abs(d)*0.24).toFixed(3);it.classList.toggle('on',Math.abs(d)<0.5)}
+    const i=Math.max(0,Math.min(items.length-1,Math.round(pos)));
+    if(+c.dataset.v!==i){c.dataset.v=i;const k=c.dataset.wheel,p=c.dataset.part;draft.raw[k][p]=String(i);c.setAttribute('aria-valuenow',i);
+      const l=c.parentNode.querySelector('.wl');if(l)l.textContent=wLabel(p,i);
+      const el=document.getElementById('calc');if(el)el.innerHTML=calcTxt()}};
+  const settle=()=>{if(touching)return;const t=Math.round(c.scrollTop/WH)*WH;if(Math.abs(t-c.scrollTop)>0.5)c.scrollTo({top:t,behavior:'smooth'})};
+  c.addEventListener('scroll',()=>{if(!raf)raf=requestAnimationFrame(paint);clearTimeout(endT);endT=setTimeout(settle,110)},{passive:true});
+  c.addEventListener('touchstart',()=>{touching=true;clearTimeout(endT)},{passive:true});
+  const release=()=>{touching=false;clearTimeout(endT);endT=setTimeout(settle,110)};
+  c.addEventListener('touchend',release,{passive:true});c.addEventListener('touchcancel',release,{passive:true});
   c.addEventListener('click',e=>{const it=e.target.closest('.wi');if(it)c.scrollTo({top:(+it.dataset.v)*WH,behavior:'smooth'})});
   c.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();
-    c.scrollTo({top:Math.max(0,(+c.dataset.v+(e.key==='ArrowDown'?1:-1)))*WH,behavior:'smooth'})}})})}
+    c.scrollTo({top:Math.max(0,(+c.dataset.v+(e.key==='ArrowDown'?1:-1)))*WH,behavior:'smooth'})}});
+  c.scrollTop=(+c.dataset.v)*WH;paint()})}
 
 function metInput(m){const r=draft.raw[m.id];const t=TYPES[m.type];
   const f=(part,label,mode)=>`<label><input class="inp num" inputmode="${mode}"${mode==='numeric'?' pattern="[0-9]*"':''} id="m-${m.id}-${part}" data-mi="${m.id}" data-part="${part}" value="${esc(r[part])}">${label}</label>`;

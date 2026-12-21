@@ -249,14 +249,14 @@ body{margin:0;min-height:100dvh}
 /* durée de course : heures, minutes, secondes */
 .dur.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 
-/* durée de course : roues à faire défiler (5 lignes de 40 px, bandeau au centre) */
-.wheel{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:200px;margin:2px -4px 0;-webkit-user-select:none;user-select:none}
-.wband{position:absolute;left:0;right:0;top:80px;height:40px;border-radius:12px;background:var(--bg);pointer-events:none}
+/* durée de course : roues façon minuteur iPhone (7 lignes de 34 px, bandeau au centre) */
+.wheel{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:238px;margin:2px -6px 0;-webkit-user-select:none;user-select:none}
+.wband{position:absolute;left:0;right:0;top:102px;height:34px;border-radius:10px;background:color-mix(in srgb,var(--ink) 8%,var(--surface));pointer-events:none}
 .wcol{position:relative;min-width:0}
-.wc{position:relative;height:200px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding-block:80px;box-sizing:border-box;
-  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent)}
+.wc{height:238px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-block:102px;box-sizing:border-box;perspective:420px;perspective-origin:50% 50%;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 22%,#000 78%,transparent 100%)}
 .wc::-webkit-scrollbar{display:none}
-.wc:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:12px}
-.wi{height:40px;line-height:40px;scroll-snap-align:center;text-align:right;padding-right:calc(50% + 2px);font-size:22px;color:var(--muted);font-variant-numeric:tabular-nums;cursor:pointer}
-.wi.on{color:var(--ink);font-size:26px;font-weight:500}
-.wl{position:absolute;left:calc(50% + 8px);top:80px;height:40px;line-height:40px;font-size:16px;font-weight:600;color:var(--ink);pointer-events:none}
+.wc:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:10px}
+.wi{height:34px;line-height:34px;text-align:right;padding-right:58%;font-size:21px;color:var(--ink);font-variant-numeric:tabular-nums;cursor:pointer;transform-origin:50% 50%;backface-visibility:hidden;will-change:transform,opacity}
+.wi.on{font-size:23px;font-weight:500}
+.wl{position:absolute;left:47%;top:102px;height:34px;line-height:34px;font-size:15px;font-weight:600;color:var(--ink);pointer-events:none;white-space:nowrap}
