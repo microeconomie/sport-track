@@ -249,14 +249,14 @@ body{margin:0;min-height:100dvh}
 /* durée de course : heures, minutes, secondes */
 .dur.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 
-/* sélecteur de durée de course (heures : minutes : secondes) */
-.hms{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:4px;padding:6px 4px;background:var(--surface);border-radius:12px}
-.hms>i{font-style:normal;font-size:26px;font-weight:600;color:var(--muted);padding-bottom:22px}
-.hc{display:grid;justify-items:center;gap:2px;touch-action:none;-webkit-user-select:none;user-select:none;border-radius:10px;padding:2px 0}
-.hc:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.ha{width:44px;height:30px;display:grid;place-items:center;overflow:hidden;color:var(--muted);border-radius:8px}
-.ha:active{background:var(--accent-soft);color:var(--accent)}
-.ha .ms{font-size:26px}
-.hn{font-size:20px;line-height:1.2;color:var(--muted);opacity:.55;font-variant-numeric:tabular-nums;cursor:pointer}
-.hv{font-size:32px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
-.hc small{font-size:12px;color:var(--muted);margin-top:2px}
+/* durée de course : roues à faire défiler (5 lignes de 40 px, bandeau au centre) */
+.wheel{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:200px;margin:2px -4px 0;-webkit-user-select:none;user-select:none}
+.wband{position:absolute;left:0;right:0;top:80px;height:40px;border-radius:12px;background:var(--bg);pointer-events:none}
+.wcol{position:relative;min-width:0}
+.wc{position:relative;height:200px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;padding-block:80px;box-sizing:border-box;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent)}
+.wc::-webkit-scrollbar{display:none}
+.wc:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:12px}
+.wi{height:40px;line-height:40px;scroll-snap-align:center;text-align:right;padding-right:calc(50% + 2px);font-size:22px;color:var(--muted);font-variant-numeric:tabular-nums;cursor:pointer}
+.wi.on{color:var(--ink);font-size:26px;font-weight:500}
+.wl{position:absolute;left:calc(50% + 8px);top:80px;height:40px;line-height:40px;font-size:16px;font-weight:600;color:var(--ink);pointer-events:none}

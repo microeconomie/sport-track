@@ -384,36 +384,32 @@ function drawEntry(err){
   <div class="foot">${draft.isNew?'':delBtn}<button class="btn primary" data-save>Enregistrer</button></div>`;
 }
 // aucun placeholder : rien ne doit ressembler à une valeur saisie
-/* durée de course : sélecteur heures : minutes : secondes, réglé avec les flèches, en touchant
-   la valeur voisine, en glissant verticalement ou au clavier (flèches haut et bas) */
-const HMS={h:{max:99,label:'heures'},m:{max:59,label:'minutes'},s:{max:59,label:'secondes'}};
-const wrapV=(v,max)=>(v%(max+1)+max+1)%(max+1);
+/* durée de course : roues heures / minutes / secondes à faire défiler, comme le minuteur de l'iPhone.
+   Chaque roue est une liste qui défile pour de vrai (élan natif) et se cale sur une valeur
+   (scroll-snap) ; la valeur au centre, dans le bandeau, est celle retenue. Toucher une valeur
+   l'amène au centre ; au clavier, flèches haut et bas. */
+const HMS={h:{max:23,label:'heure',labels:'heures'},m:{max:59,label:'min',labels:'min'},s:{max:59,label:'s',labels:'s'}};
+const WH=40;  // hauteur d'une ligne de roue, en px (5 lignes visibles)
 function hmsPicker(m){const r=draft.raw[m.id];
-  const col=p=>{const v=wrapV(parseInt(r[p],10)||0,HMS[p].max);
-    return `<div class="hc" data-hms="${m.id}" data-part="${p}" role="spinbutton" tabindex="0" aria-label="${HMS[p].label}" aria-valuemin="0" aria-valuemax="${HMS[p].max}" aria-valuenow="${v}">
-      <button type="button" class="ha" data-hstep="1" aria-label="${HMS[p].label} +1" tabindex="-1"><span class="ms">expand_less</span></button>
-      <span class="hn" data-hstep="1">${pad(wrapV(v+1,HMS[p].max))}</span><b class="hv">${pad(v)}</b><span class="hn" data-hstep="-1">${pad(wrapV(v-1,HMS[p].max))}</span>
-      <button type="button" class="ha" data-hstep="-1" aria-label="${HMS[p].label} -1" tabindex="-1"><span class="ms">expand_more</span></button>
-      <small>${HMS[p].label}</small></div>`};
-  return `<div class="hms">${col('h')}<i>:</i>${col('m')}<i>:</i>${col('s')}</div>`}
-function hmsStep(c,d){const k=c.dataset.hms,p=c.dataset.part,max=HMS[p].max;const v=wrapV((parseInt(draft.raw[k][p],10)||0)+d,max);
-  draft.raw[k][p]=String(v);c.setAttribute('aria-valuenow',v);c.querySelector('.hv').textContent=pad(v);
-  const n=c.querySelectorAll('.hn');n[0].textContent=pad(wrapV(v+1,max));n[1].textContent=pad(wrapV(v-1,max));
-  const el=document.getElementById('calc');if(el)el.innerHTML=calcTxt()}
-// flèches : un appui = 1 cran, appui maintenu = défilement ; glisser de 26 px = 1 cran (vers le bas : +1)
-let hmsHold=null;
-$sb.addEventListener('pointerdown',e=>{const c=e.target.closest('.hc');if(!c)return;
-  const a=e.target.closest('[data-hstep]');
-  if(a){e.preventDefault();const d=+a.dataset.hstep;hmsStep(c,d);clearInterval(hmsHold&&hmsHold.i);clearTimeout(hmsHold&&hmsHold.t);
-    hmsHold={t:setTimeout(()=>{hmsHold.i=setInterval(()=>hmsStep(c,d),90)},400)};return}
-  const y0=e.clientY;let acc=0;try{c.setPointerCapture(e.pointerId)}catch(_){}
-  const mv=ev=>{const dy=ev.clientY-y0-acc*26;if(Math.abs(dy)>=26){const s=dy>0?1:-1;acc+=s;hmsStep(c,s)}};
-  const up=()=>{c.removeEventListener('pointermove',mv);c.removeEventListener('pointerup',up);c.removeEventListener('pointercancel',up)};
-  c.addEventListener('pointermove',mv);c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up)});
-const hmsStop=()=>{if(hmsHold){clearTimeout(hmsHold.t);clearInterval(hmsHold.i);hmsHold=null}};
-['pointerup','pointercancel','pointerleave'].forEach(t=>$sb.addEventListener(t,hmsStop));
-$sb.addEventListener('keydown',e=>{const c=e.target.closest&&e.target.closest('.hc');if(!c)return;
-  if(e.key==='ArrowUp'){e.preventDefault();hmsStep(c,1)}else if(e.key==='ArrowDown'){e.preventDefault();hmsStep(c,-1)}});
+  const col=p=>{const v=Math.min(HMS[p].max,Math.max(0,parseInt(r[p],10)||0));
+    let items='';for(let i=0;i<=HMS[p].max;i++)items+=`<div class="wi${i===v?' on':''}" data-v="${i}">${i}</div>`;
+    return `<div class="wcol"><div class="wc" data-wheel="${m.id}" data-part="${p}" data-v="${v}" tabindex="0" role="spinbutton" aria-label="${HMS[p].labels}" aria-valuemin="0" aria-valuemax="${HMS[p].max}" aria-valuenow="${v}">${items}</div>
+      <span class="wl" aria-hidden="true">${v>1&&p==='h'?HMS[p].labels:HMS[p].label}</span></div>`};
+  requestAnimationFrame(initWheels);
+  return `<div class="wheel"><div class="wband" aria-hidden="true"></div>${col('h')}${col('m')}${col('s')}</div>`}
+function initWheels(){$sb.querySelectorAll('.wc:not([data-init])').forEach(c=>{c.dataset.init='1';
+  c.scrollTop=(+c.dataset.v)*WH;let t,raf;
+  const mark=()=>{const i=Math.max(0,Math.min(c.children.length-1,Math.round(c.scrollTop/WH)));
+    if(+c.dataset.v===i)return;c.dataset.v=i;
+    c.querySelectorAll('.wi.on').forEach(x=>x.classList.remove('on'));c.children[i].classList.add('on');
+    const k=c.dataset.wheel,p=c.dataset.part;draft.raw[k][p]=String(i);c.setAttribute('aria-valuenow',i);
+    const l=c.parentNode.querySelector('.wl');if(l)l.textContent=i>1&&p==='h'?HMS[p].labels:HMS[p].label;
+    const el=document.getElementById('calc');if(el)el.innerHTML=calcTxt()};
+  c.addEventListener('scroll',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(mark);clearTimeout(t);t=setTimeout(mark,120)},{passive:true});
+  c.addEventListener('click',e=>{const it=e.target.closest('.wi');if(it)c.scrollTo({top:(+it.dataset.v)*WH,behavior:'smooth'})});
+  c.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();
+    c.scrollTo({top:Math.max(0,(+c.dataset.v+(e.key==='ArrowDown'?1:-1)))*WH,behavior:'smooth'})}})})}
+
 function metInput(m){const r=draft.raw[m.id];const t=TYPES[m.type];
   const f=(part,label,mode)=>`<label><input class="inp num" inputmode="${mode}"${mode==='numeric'?' pattern="[0-9]*"':''} id="m-${m.id}-${part}" data-mi="${m.id}" data-part="${part}" value="${esc(r[part])}">${label}</label>`;
   let inp;
